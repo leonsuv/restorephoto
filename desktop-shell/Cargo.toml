@@ -1,0 +1,13 @@
+[package]
+name = "restorephoto-studio"
+version = "0.2.0"
+edition = "2021"
+description = "Native macOS (WebKit) & Windows (WebView2) desktop shell for RestorePhoto Studio"
+
+[dependencies]
+tao = "0.30"
+wry = "0.47"
+muda = "0.15"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Threading"] }
