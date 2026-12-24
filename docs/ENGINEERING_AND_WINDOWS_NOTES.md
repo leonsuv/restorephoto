@@ -82,12 +82,16 @@ Gemessen mit `/usr/bin/time -l` auf demselben Eingangsbild:
 ### B. Windows 11 + RTX 3060 Ti (8 GB VRAM) Detail-Hinweise
 1. **Isolierte Binärordner `bin\sd\` und `bin\llama\` nicht zusammenwerfen:**
    - Sowohl `stable-diffusion.cpp` als auch `llama.cpp` liefern eigene `ggml*.dll`-Bibliotheken aus, die auf unterschiedlichen Commit-Ständen basieren. `scripts\setup_windows.ps1` installiert sie absichtlich getrennt in `.\bin\sd\` und `.\bin\llama\`; `models.py` löst beide Pfade automatisch auf.
-2. **VRAM-Belegung auf 8,0 GB GDDR6 (ca. 7,1–7,3 GB frei neben Windows DWM):**
-   - **Stage 2a (`Qwen3-VL-4B`):** ~3,5 GB VRAM → 100 % im VRAM (~6–10 s).
-   - **Stage 2b (`FLUX.3 9B pup Q4_K_M`):** ~6,5 GB Gewichte + Vision; läuft unter Windows automatisch mit `-ngl auto`, sodass `llama-mtmd-cli` exakt den freien VRAM nutzt und ggf. 2–4 Layer sauber im System-RAM hält, statt bei offenem Browser mit CUDA-OOM abzubrechen (~8–14 s).
-   - **Stage 3 (`FLUX.3 Q6_K`, 16 Steps):** Durch `--run-once on` ist `Qwen3-VL-4B` bereits entladen; das DiT belegt inkl. Compute-Buffer nur **~5,5 GB VRAM** → 100 % im schnellen GDDR6-VRAM ohne PCIe-Swapping (**ca. 50–70 s** für 16 Steps).
-   - **Stage 4 + `2×` Upscale (`RealESRGAN_x2`):** ~4–7 s Critic + ~1–2 s Upscale.
-   - **Gesamtzeit pro Bild auf RTX 3060 Ti:** **ca. 70 – 95 Sekunden** im `FLUX.3 Q6_K`-Qualitätsmodus bzw. **ca. 25 – 40 Sekunden** im `Fibo 2.0`-Schnellmodus.
+2. **VRAM-Belegung & real gemessene Laufzeiten auf RTX 3060 Ti (8,0 GB GDDR6, CUDA 12):**
+   - **Stage 1 (CPU Prep & De-JPEG):** **~0,38 s** (`0,16 – 0,53 s`).
+   - **Stage 2a (`Qwen3-VL-4B` Szenen-Inventar):** ~3,1 GB RAM / ~3,5 GB VRAM → **~11,0 s** (einmalig pro Foto, danach gecacht).
+   - **Stage 2b (`FLUX.3 9B pup Q4_K_M`, `-ngl auto`):** ~5,5 GB Peak → **~8,8 s** ohne CUDA-OOM.
+   - **Stage 3 (`FLUX.3 Q6_K`, 16 Steps):** Durch `--run-once on` liegt das DiT komplett im GDDR6-VRAM → **~18,0 s** (`~0,9 s/Step` inkl. Load).
+   - **Stage 3 (`Fibo 2.0 Edit Turbo`, 4 Steps):** **~11,6 s**.
+   - **Stage 4 (Flow + OKLab + 300%-VLM-Critic) + `2×` Upscale (`RealESRGAN_x2`):** **~4,4 s** Critic/Fusion + **~0,6 s** `2×` Upscale.
+   - **Gemessene Gesamtzeit pro Bild auf RTX 3060 Ti (15 echte Messläufe):**
+     - *Maximale Treue (`FLUX.3 Q6_K` + 9B Upsampler + `2×` SR)*: **~44–45 s** (neues Foto, 1 Pass) bzw. **~34 s** (weitere Fassung auf analysiertem Foto; **~25 s** ohne 9B-Upsampler).
+     - *Schnell-Modus (`Fibo 2.0 Edit Turbo`, 4 Steps + `2×` SR)*: **~18–21 s** (auf analysiertem Foto) bzw. **~30 s** (neues Foto).
 3. **Höhere DiT-Chrominanz-Auflösung auf schnellen CUDA-GPUs (optional):**
    - Falls gewünscht, kann `target_pixels` in `src/restorephoto/prep.py` (`360_000`) auf einer RTX 3060 Ti problemlos auf `600_000`–`800_000` erhöht werden (dauert auf CUDA dann ~110–140 s statt ~60 s bei ~6,1 GB VRAM); dank `L*`-Lock + Edge-Halo Guided Filter ist der visuelle Unterschied jedoch minimal.
 4. **Natives Windows-`.exe` bauen (optional):**

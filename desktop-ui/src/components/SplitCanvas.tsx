@@ -1,66 +1,138 @@
 import React, { useEffect, useRef, useState } from "react";
-import { MoveHorizontal, Upload } from "lucide-react";
+import { ChevronDown, GripVertical, Loader2, X } from "lucide-react";
 import { resolveMediaUrl } from "../api";
-import type { RestorationJob, ViewMode } from "../types";
+import type {
+  CompareSource,
+  OutputVersion,
+  RestorationJob,
+  ViewMode,
+} from "../types";
 
 interface SplitCanvasProps {
   job: RestorationJob | null;
+  outputs: OutputVersion[];
+  selectedOutput: OutputVersion | null;
+  onSelectOutput: (outputId: string) => void;
+  compareSource: CompareSource;
+  onChangeCompareSource: (src: CompareSource) => void;
+  onDeleteOutput: (outputId: string) => void;
+  onAdoptSettings: (out: OutputVersion) => void;
   viewMode: ViewMode;
+  onChangeViewMode: (m: ViewMode) => void;
   zoom: number | "fit";
   onZoomChange: (z: number | "fit") => void;
-  selectedVariantIdx: number;
-  onSelectVariant: (idx: number) => void;
   previewRes: "1x" | "2x";
-  onPreviewResChange: (res: "1x" | "2x") => void;
+  liveEtaText?: string;
   onDropFiles: (files: File[]) => void;
+}
+
+function shortEngineName(backend: string, quant?: string): string {
+  if (backend === "fibo2") return "Fibo 2.0";
+  return `FLUX.3 ${(quant || "q6").toUpperCase()}`;
+}
+
+function cleanTakeTitle(out: OutputVersion): string {
+  const custom = out.settings?.run_label?.trim();
+  if (custom) return custom;
+  if (out.is_custom_zones) return "Zonen-Edit";
+  return shortEngineName(out.backend, out.settings?.quant);
 }
 
 export const SplitCanvas: React.FC<SplitCanvasProps> = ({
   job,
+  outputs,
+  selectedOutput,
+  onSelectOutput,
+  compareSource,
+  onChangeCompareSource,
+  onDeleteOutput,
+  onAdoptSettings,
   viewMode,
+  onChangeViewMode,
   zoom,
   onZoomChange,
-  selectedVariantIdx,
-  onSelectVariant,
   previewRes,
-  onPreviewResChange,
+  liveEtaText,
   onDropFiles,
 }) => {
-  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
   const [splitPct, setSplitPct] = useState<number>(50);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({
-    w: 900,
-    h: 640,
+    w: 920,
+    h: 580,
   });
   const [draggingDivider, setDraggingDivider] = useState(false);
   const [panning, setPanning] = useState(false);
+  const [holdingOriginalPeek, setHoldingOriginalPeek] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const panStart = useRef<{ x: number; y: number; ox: number; oy: number }>({
     x: 0,
     y: 0,
     ox: 0,
     oy: 0,
   });
-  const frameRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const el = stageRef.current;
-    if (!el) return;
+    if (!stageEl) return;
+    const rect = stageEl.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setStageSize({ w: rect.width, h: rect.height });
+    }
     const obs = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        setStageSize({
-          w: entry.contentRect.width,
-          h: entry.contentRect.height,
-        });
+        if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
+          setStageSize({
+            w: entry.contentRect.width,
+            h: entry.contentRect.height,
+          });
+        }
       }
     });
-    obs.observe(el);
+    obs.observe(stageEl);
     return () => obs.disconnect();
+  }, [stageEl]);
+
+  // Close custom dropdown when clicking outside
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDocClick);
+    return () => window.removeEventListener("mousedown", onDocClick);
+  }, [menuOpen]);
+
+  // Hold Spacebar to peek pure B&W Original
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea") return;
+      if (e.code === "Space" && !e.repeat) {
+        e.preventDefault();
+        setHoldingOriginalPeek(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") setHoldingOriginalPeek(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, []);
 
-  // Reset pan when switching jobs or returning to Fit
   useEffect(() => {
     setPan({ x: 0, y: 0 });
+    setMenuOpen(false);
   }, [job?.id, zoom]);
 
   useEffect(() => {
@@ -90,237 +162,496 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
     };
   }, [draggingDivider, panning]);
 
+  const computeFitScale = (iw: number, ih: number): number => {
+    if (!iw || !ih) return 1;
+    const availW = Math.max(240, stageSize.w - 40);
+    const availH = Math.max(180, stageSize.h - 40);
+    return Math.min(availW / iw, availH / ih, 1.5);
+  };
+
   const handleWheel = (e: React.WheelEvent) => {
     if (!job) return;
     e.preventDefault();
-    const currentNumeric =
-      zoom === "fit" ? computeFitScale(job.width, job.height) : zoom;
+    const iw = selectedOutput?.width || job.width || 1200;
+    const ih = selectedOutput?.height || job.height || 800;
+    const currentNumeric = zoom === "fit" ? computeFitScale(iw, ih) : zoom;
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
     const next = Math.max(0.25, Math.min(4.0, currentNumeric * factor));
     onZoomChange(Number(next.toFixed(2)));
   };
 
-  const computeFitScale = (iw: number, ih: number): number => {
-    if (!iw || !ih) return 1;
-    const availW = Math.max(240, stageSize.w - 64);
-    const availH = Math.max(200, stageSize.h - 96);
-    return Math.min(availW / iw, availH / ih, 1.5);
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    const files = Array.from(e.dataTransfer.files || []);
-    if (files.length > 0) onDropFiles(files);
-  };
-
   if (!job) {
     return (
-      <div
-        ref={stageRef}
-        className="canvas-stage"
-        onDragOver={handleDragOver}
-        onDrop={handleDrop}
-      >
-        <div className="empty-stage">
-          <Upload size={36} style={{ opacity: 0.45, marginBottom: 10 }} />
-          <div style={{ fontSize: 15, fontWeight: 600, color: "#e5e9f0" }}>
-            Historisches Foto in das Studio ziehen
+      <div className="center-pane">
+        <div
+          key="empty-stage"
+          ref={setStageEl}
+          className="loupe-stage"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            const files = Array.from(e.dataTransfer.files || []);
+            if (files.length > 0) onDropFiles(files);
+          }}
+        >
+          <div className="empty-loupe">
+            <div className="empty-loupe-title">Kein Foto ausgewählt</div>
+            <p style={{ marginTop: 4, fontSize: 11.5 }}>
+              Foto per Drag & Drop ablegen oder links aus der Quelle wählen.
+            </p>
           </div>
-          <p style={{ marginTop: 6, fontSize: 12.5 }}>
-            Unterstützt JPG, PNG, TIFF & WebP. 100 % Original-Schärfe &
-            Gesichtszüge durch exakten OKLab-Luminanz-Lock.
-          </p>
         </div>
       </div>
     );
   }
 
-  const activeVariant =
-    job.variants[Math.min(selectedVariantIdx, Math.max(0, job.variants.length - 1))] ||
-    null;
+  const alignedInputUrl = resolveMediaUrl(
+    selectedOutput?.aligned_input_url || job.input_url || job.raw_input_url
+  );
+  const lumUrl = resolveMediaUrl(job.mastered_gray_url || alignedInputUrl);
 
-  const beforeUrl = resolveMediaUrl(job.input_url);
-  const afterUrl = activeVariant
+  const compareOutput =
+    compareSource !== "original" && compareSource !== "luminance"
+      ? outputs.find((o) => o.output_id === compareSource) || null
+      : null;
+
+  let leftUrl = alignedInputUrl;
+  let leftName = "Original S/W";
+  if (compareSource === "luminance" && job.mastered_gray_url) {
+    leftUrl = lumUrl;
+    leftName = "Bereinigtes L*";
+  } else if (compareOutput) {
+    leftUrl = resolveMediaUrl(
+      previewRes === "2x" && compareOutput.output_2x_url
+        ? compareOutput.output_2x_url
+        : compareOutput.output_1x_url
+    );
+    leftName = `V${compareOutput.version_num} · ${cleanTakeTitle(compareOutput)}`;
+  }
+
+  const rightUrl = selectedOutput
     ? resolveMediaUrl(
-        previewRes === "2x" && activeVariant.output_2x_url
-          ? activeVariant.output_2x_url
-          : activeVariant.output_1x_url
+        previewRes === "2x" && selectedOutput.output_2x_url
+          ? selectedOutput.output_2x_url
+          : selectedOutput.output_1x_url
       )
     : "";
-  const lumUrl = resolveMediaUrl(job.mastered_gray_url || job.input_url);
-  const diagUrl = activeVariant
-    ? resolveMediaUrl(activeVariant.diagnostic_url)
+
+  const diagUrl = selectedOutput
+    ? resolveMediaUrl(selectedOutput.diagnostic_url)
     : "";
 
-  const imgW = job.width || 1200;
-  const imgH = job.height || 800;
+  const imgW = selectedOutput?.width || job.width || 1200;
+  const imgH = selectedOutput?.height || job.height || 800;
   const fitScale = computeFitScale(imgW, imgH);
   const effectiveScale = zoom === "fit" ? fitScale : zoom;
   const dispW = Math.round(imgW * effectiveScale);
   const dispH = Math.round(imgH * effectiveScale);
 
-  const hasRestored = Boolean(afterUrl);
+  const hasRestored = Boolean(rightUrl && selectedOutput);
   const effectiveMode: ViewMode = !hasRestored ? "after" : viewMode;
+  const isGenerating = job.status === "running" || job.status === "queued";
+  const nextVerNum = job.next_version_num || outputs.length + 1;
+  const activeRunCfg = job.active_run_settings || job.settings;
+  const outSettings = selectedOutput?.settings;
+  const cgVal = outSettings?.chroma_gain ?? 1.1;
+
+  const isCompareMode =
+    hasRestored && (effectiveMode === "split" || effectiveMode === "side");
 
   return (
-    <div
-      ref={stageRef}
-      className="canvas-stage"
-      onWheel={handleWheel}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-      onMouseDown={(e) => {
-        if ((e.target as HTMLElement).closest(".no-pan")) return;
-        setPanning(true);
-        panStart.current = {
-          x: e.clientX,
-          y: e.clientY,
-          ox: pan.x,
-          oy: pan.y,
-        };
-      }}
-      style={{ cursor: panning ? "grabbing" : "grab" }}
-    >
-      {/* Corner Labels */}
-      {hasRestored && effectiveMode === "split" && (
-        <>
-          <div className="canvas-corner-tag left">Original</div>
-          <div className="canvas-corner-tag right">
-            Restauriert ({activeVariant?.variant_name || "OKLab L*-Lock"})
-          </div>
-        </>
-      )}
+    <div className="center-pane">
+      {/* Dedicated Non-Overlapping Sub-Header Bar */}
+      <div key="loupe-subbar" className="loupe-subbar no-pan">
+        {isCompareMode ? (
+          <div className="hud-cluster" ref={menuRef}>
+            <span className="hud-key key-a">A</span>
+            <button
+              className="hud-trigger"
+              onClick={() => setMenuOpen((o) => !o)}
+              title="Referenz für linke Vergleichsseite wählen"
+            >
+              <span>
+                {holdingOriginalPeek ? "Original S/W (Peek)" : leftName}
+              </span>
+              <ChevronDown size={12} style={{ opacity: 0.65 }} />
+            </button>
+            {compareSource !== "original" && (
+              <button
+                className="hud-action"
+                title="Linke Seite (A) zurück auf Original S/W setzen"
+                onClick={() => onChangeCompareSource("original")}
+              >
+                <X size={11} />
+              </button>
+            )}
 
-      {/* Side-by-side mode */}
-      {hasRestored && effectiveMode === "side" ? (
-        <div className="side-by-side-grid">
-          <div className="side-pane">
-            <div className="canvas-corner-tag left">Original</div>
-            <img src={beforeUrl} alt="Original" />
+            {menuOpen && (
+              <div className="hud-menu">
+                <button
+                  className={`hud-menu-item ${
+                    compareSource === "original" ? "selected" : ""
+                  }`}
+                  onClick={() => {
+                    onChangeCompareSource("original");
+                    setMenuOpen(false);
+                  }}
+                >
+                  <span>Original S/W</span>
+                  <span className="hud-menu-spec">QUELLE</span>
+                </button>
+                {job.mastered_gray_url && (
+                  <button
+                    className={`hud-menu-item ${
+                      compareSource === "luminance" ? "selected" : ""
+                    }`}
+                    onClick={() => {
+                      onChangeCompareSource("luminance");
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <span>Bereinigtes L*</span>
+                    <span className="hud-menu-spec">DE-JPEG</span>
+                  </button>
+                )}
+                {outputs.length > 1 && <div className="hud-menu-sep" />}
+                {outputs.map((o) => {
+                  const isSelf = o.output_id === selectedOutput?.output_id;
+                  return (
+                    <button
+                      key={o.output_id}
+                      disabled={isSelf}
+                      className={`hud-menu-item ${
+                        compareSource === o.output_id ? "selected" : ""
+                      }`}
+                      onClick={() => {
+                        onChangeCompareSource(o.output_id);
+                        setMenuOpen(false);
+                      }}
+                    >
+                      <span>
+                        V{o.version_num} · {cleanTakeTitle(o)}
+                      </span>
+                      <span className="hud-menu-spec">
+                        {(o.settings?.chroma_gain ?? 1.1).toFixed(2)}× · #
+                        {o.seed_used}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div className="side-pane">
-            <div className="canvas-corner-tag right">Restauriert</div>
-            <img src={afterUrl} alt="Restauriert" />
+        ) : (
+          <div className="mono" style={{ fontSize: 11, color: "var(--text-lo)" }}>
+            {effectiveMode === "luminance"
+              ? "KANAL · BEREINIGTE OKLAB-LUMINANZ L* (STAGE 1 DE-JPEG)"
+              : effectiveMode === "diagnostic"
+              ? "AUDIT · 300% QUALITÄTS- & KANTENDIAGNOSE"
+              : hasRestored
+              ? "EINZELANSICHT · AKTIVE FASSUNG"
+              : "QUELLE · ORIGINAL SCHWARZ-WEISS"}
           </div>
-        </div>
-      ) : effectiveMode === "diagnostic" && diagUrl ? (
-        <div
-          className="split-frame"
-          style={{
-            maxWidth: "95%",
-            maxHeight: "90%",
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${
-              zoom === "fit" ? 1 : zoom
-            })`,
-          }}
-        >
-          <img
-            src={diagUrl}
-            alt="300% Diagnosebogen"
-            style={{
-              maxWidth: "94vw",
-              maxHeight: "84vh",
-              objectFit: "contain",
-              display: "block",
-            }}
-          />
-        </div>
-      ) : (
-        <div
-          ref={frameRef}
-          className="split-frame"
-          style={{
-            width: dispW,
-            height: dispH,
-            transform: `translate(${pan.x}px, ${pan.y}px)`,
-          }}
-        >
-          {/* Base image layer */}
-          <img
-            className="split-img"
-            src={
-              effectiveMode === "luminance"
-                ? lumUrl
-                : hasRestored
-                ? afterUrl
-                : beforeUrl
-            }
-            alt="Ansicht"
-          />
+        )}
 
-          {/* Top clipped Original layer in Split-View mode (pixel-exact 0.0px alignment!) */}
-          {hasRestored && effectiveMode === "split" && (
-            <>
-              <img
-                className="split-img-overlay"
-                src={beforeUrl}
-                alt="Original"
-                style={{
-                  clipPath: `inset(0 ${(100 - splitPct).toFixed(3)}% 0 0)`,
-                }}
-              />
+        {selectedOutput && effectiveMode !== "luminance" && (
+          <div className="hud-cluster">
+            {isCompareMode && <span className="hud-key key-b">B</span>}
+            <div className="hud-readout">
+              <span style={{ fontWeight: 500 }}>
+                V{selectedOutput.version_num} ·{" "}
+                {cleanTakeTitle(selectedOutput)}
+              </span>
+              <span className="hud-sep">·</span>
+              <span className="mono" style={{ color: "var(--text-mid)" }}>
+                {shortEngineName(selectedOutput.backend, outSettings?.quant)}
+              </span>
+              <span className="hud-sep">·</span>
+              <span className="mono" style={{ color: "var(--text-mid)" }}>
+                {cgVal.toFixed(2)}×
+              </span>
+              <span className="hud-sep">·</span>
+              <span className="mono" style={{ color: "var(--text-lo)" }}>
+                #{selectedOutput.seed_used}
+              </span>
+            </div>
+            <button
+              className="hud-action"
+              title="Parameter dieser Fassung rechts in den Inspector laden"
+              onClick={() => onAdoptSettings(selectedOutput)}
+            >
+              Übernehmen
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Darkroom Loupe Stage */}
+      <div
+        key="loupe-stage"
+        ref={setStageEl}
+        className="loupe-stage"
+        onWheel={handleWheel}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          const files = Array.from(e.dataTransfer.files || []);
+          if (files.length > 0) onDropFiles(files);
+        }}
+        onMouseDown={(e) => {
+          if ((e.target as HTMLElement).closest(".no-pan")) return;
+          setPanning(true);
+          panStart.current = {
+            x: e.clientX,
+            y: e.clientY,
+            ox: pan.x,
+            oy: pan.y,
+          };
+        }}
+        style={{ cursor: panning ? "grabbing" : "grab" }}
+      >
+        {/* 2-Up Side-by-Side Comparison */}
+        {hasRestored && effectiveMode === "side" && !holdingOriginalPeek ? (
+          <div className="twoup-grid">
+            <div className="twoup-cell">
               <div
-                className="split-divider no-pan"
-                style={{ left: `${splitPct}%` }}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                  setDraggingDivider(true);
+                className="twoup-frame"
+                style={{
+                  maxHeight: `${Math.max(160, stageSize.h - 36)}px`,
                 }}
               >
-                <div className="split-knob">
-                  <MoveHorizontal size={16} />
+                <span className="take-slot-tag tag-a">A</span>
+                <img
+                  src={leftUrl}
+                  alt={leftName}
+                  style={{
+                    maxHeight: `${Math.max(160, stageSize.h - 36)}px`,
+                  }}
+                />
+              </div>
+            </div>
+            <div className="twoup-cell">
+              <div
+                className="twoup-frame"
+                style={{
+                  maxHeight: `${Math.max(160, stageSize.h - 36)}px`,
+                }}
+              >
+                <span className="take-slot-tag tag-b">B</span>
+                <img
+                  src={rightUrl}
+                  alt="Fassung B"
+                  style={{
+                    maxHeight: `${Math.max(160, stageSize.h - 36)}px`,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        ) : effectiveMode === "diagnostic" && diagUrl && !holdingOriginalPeek ? (
+          <div
+            className="image-frame"
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${
+                zoom === "fit" ? 1 : zoom
+              })`,
+            }}
+          >
+            <img
+              src={diagUrl}
+              alt="300% Audit"
+              style={{
+                maxWidth: `${Math.max(240, stageSize.w - 36)}px`,
+                maxHeight: `${Math.max(180, stageSize.h - 36)}px`,
+                width: "auto",
+                height: "auto",
+                objectFit: "contain",
+                display: "block",
+              }}
+            />
+          </div>
+        ) : (
+          <div
+            ref={frameRef}
+            className="image-frame"
+            style={{
+              width: dispW,
+              height: dispH,
+              transform: `translate(${pan.x}px, ${pan.y}px)`,
+            }}
+          >
+            <img
+              className="frame-img"
+              src={
+                holdingOriginalPeek
+                  ? alignedInputUrl
+                  : effectiveMode === "luminance"
+                  ? lumUrl
+                  : hasRestored
+                  ? rightUrl
+                  : alignedInputUrl
+              }
+              alt="Ansicht"
+            />
+
+            {hasRestored &&
+              effectiveMode === "split" &&
+              !holdingOriginalPeek && (
+                <>
+                  <img
+                    className="frame-img-overlay"
+                    src={leftUrl}
+                    alt={leftName}
+                    style={{
+                      clipPath: `inset(0 ${(100 - splitPct).toFixed(3)}% 0 0)`,
+                    }}
+                  />
+                  <div
+                    className="optical-split-line no-pan"
+                    style={{ left: `${splitPct}%` }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      setDraggingDivider(true);
+                    }}
+                  >
+                    <div className="optical-split-grip">
+                      <GripVertical size={12} />
+                    </div>
+                  </div>
+                </>
+              )}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Filmstrip Tray: Per-Input Takes / Output Collection */}
+      <div className="filmstrip-tray no-pan">
+        <div className="filmstrip-bar">
+          <div className="filmstrip-bar-left">
+            <span>Fassungen ({outputs.length})</span>
+            <span className="filmstrip-filename">{job.filename}</span>
+          </div>
+          <div className="mono" style={{ fontSize: 10 }}>
+            Klick = B · [A] = Links vergleichen · Leertaste = S/W
+          </div>
+        </div>
+
+        <div className="filmstrip-scroll">
+          {/* Tile 0: Original Source B&W */}
+          <div
+            className={`take-tile is-orig ${
+              hasRestored && compareSource === "original" ? "is-a" : ""
+            }`}
+            onClick={() => {
+              onChangeCompareSource("original");
+              if (hasRestored) onChangeViewMode("split");
+            }}
+            title="Original S/W auf linke Split-Seite (A) legen"
+          >
+            <div className="take-preview">
+              {alignedInputUrl && (
+                <img src={alignedInputUrl} alt="Original S/W" />
+              )}
+              {hasRestored && compareSource === "original" && (
+                <span className="take-slot-tag tag-a">A</span>
+              )}
+            </div>
+            <div className="take-caption">
+              <span className="take-caption-name">Original</span>
+              <span className="take-caption-spec">S/W</span>
+            </div>
+          </div>
+
+          {/* All Generated Takes V1, V2, V3 ... */}
+          {outputs.map((out) => {
+            const isB = selectedOutput?.output_id === out.output_id;
+            const isA = compareSource === out.output_id && !isB;
+            const thumb = resolveMediaUrl(out.output_1x_url);
+            const cg = out.settings?.chroma_gain ?? 1.1;
+
+            return (
+              <div
+                key={out.output_id}
+                className={`take-tile ${isB ? "is-b" : ""} ${
+                  isA ? "is-a" : ""
+                }`}
+                onClick={() => onSelectOutput(out.output_id)}
+              >
+                <div className="take-preview">
+                  {thumb && <img src={thumb} alt={out.label} />}
+                  {isB && <span className="take-slot-tag tag-b">B</span>}
+                  {isA && <span className="take-slot-tag tag-a">A</span>}
+
+                  <div className="take-hover-tools">
+                    {!isB && (
+                      <button
+                        className={`take-tool ${isA ? "pinned" : ""}`}
+                        title="Als Referenz A (linke Split-Seite) setzen"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onChangeCompareSource(
+                            isA ? "original" : out.output_id
+                          );
+                          onChangeViewMode("split");
+                        }}
+                      >
+                        A
+                      </button>
+                    )}
+                    <button
+                      className="take-tool del"
+                      title="Fassung entfernen"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteOutput(out.output_id);
+                      }}
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="take-caption">
+                  <span
+                    className="take-caption-name"
+                    title={`${out.label} (Seed #${out.seed_used})`}
+                  >
+                    V{out.version_num} · {cleanTakeTitle(out)}
+                  </span>
+                  <span className="take-caption-spec">{cg.toFixed(2)}×</span>
                 </div>
               </div>
-            </>
-          )}
-        </div>
-      )}
+            );
+          })}
 
-      {/* Floating Variant & 1x/2x Resolution Switcher */}
-      {job.variants.length > 0 && (
-        <div className="canvas-floating-bottom no-pan">
-          {job.variants.map((v, idx) => (
-            <button
-              key={v.variant_slug + idx}
-              className={`variant-pill ${
-                idx === selectedVariantIdx ? "active" : ""
-              }`}
-              onClick={() => onSelectVariant(idx)}
-            >
-              {job.variants.length > 1
-                ? `Variante ${idx + 1}: ${v.variant_name}`
-                : v.variant_name}
-            </button>
-          ))}
-          {activeVariant?.output_2x_url && (
-            <>
-              <div
-                style={{
-                  width: 1,
-                  height: 16,
-                  background: "rgba(255,255,255,0.16)",
-                }}
-              />
-              <button
-                className={`variant-pill ${previewRes === "1x" ? "active" : ""}`}
-                onClick={() => onPreviewResChange("1x")}
-              >
-                1×
-              </button>
-              <button
-                className={`variant-pill ${previewRes === "2x" ? "active" : ""}`}
-                onClick={() => onPreviewResChange("2x")}
-              >
-                2× Schärfe
-              </button>
-            </>
+          {/* Active Rendering Tile */}
+          {isGenerating && (
+            <div className="take-tile is-rendering">
+              <div className="take-preview rendering-preview">
+                <Loader2 size={14} className="spin" />
+                <span>
+                  {job.status === "queued"
+                    ? "Wartet"
+                    : `${job.progress.toFixed(0)}%`}
+                  {liveEtaText ? ` · ${liveEtaText}` : ""}
+                </span>
+              </div>
+              <div className="take-caption">
+                <span className="take-caption-name">
+                  V{nextVerNum} ·{" "}
+                  {shortEngineName(
+                    activeRunCfg?.backend || "flux3",
+                    activeRunCfg?.quant
+                  )}
+                </span>
+                <span className="take-caption-spec">
+                  {(activeRunCfg?.chroma_gain ?? 1.1).toFixed(2)}×
+                </span>
+              </div>
+            </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 };

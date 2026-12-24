@@ -139,6 +139,19 @@ def detect_cpu_brand() -> str:
                 return out
         except Exception:
             pass
+    elif IS_WINDOWS:
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            ) as key:
+                val, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        except Exception:
+            pass
     return platform.processor() or platform.machine()
 
 
@@ -146,12 +159,18 @@ def detect_gpu_devices(sd_cli_path: Path | None) -> tuple[str, str]:
     """Detect Metal / CUDA / Vulkan GPU device using `sd-cli --list-devices`."""
     if sd_cli_path and sd_cli_path.is_file():
         try:
+            creationflags = (
+                subprocess.CREATE_NO_WINDOW
+                if IS_WINDOWS and hasattr(subprocess, "CREATE_NO_WINDOW")
+                else 0
+            )
             proc = subprocess.run(
                 [str(sd_cli_path), "--list-devices"],
                 capture_output=True,
                 text=True,
                 timeout=8,
                 check=False,
+                creationflags=creationflags,
             )
             for line in proc.stdout.splitlines():
                 parts = line.strip().split("\t")

@@ -17,6 +17,7 @@ from restorephoto.color_math import (
     gray_srgb_to_oklab_L,
     guided_filter_chroma,
     linear_srgb_to_oklab,
+    linear_to_srgb,
     srgb_to_linear,
     srgb_u8_to_oklab,
 )
@@ -144,14 +145,47 @@ def fuse_oklab_chrominance(
     guided_radius: int = 4,
     guided_eps: float = 1e-4,
     chroma_gain: float = 1.0,
+    albedo_adapt: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, FusionMetrics]:
-    """Perform full Stage 4 OKLab fusion and return (final_rgb_u8, a_refined, b_refined, metrics)."""
+    """Perform Stage 4 OKLab fusion.
+
+    When `albedo_adapt == 0.0` (default archival mode), locks 100% of `L_mastered_ok` (`SSIM >= 0.9995`).
+    When `albedo_adapt > 0.0` (forced dark/light recoloring such as dark ebony skin or black paint),
+    transfers edge-snapped low-frequency albedo from `L_gen_ok` via confidence-weighted Guided Filtering
+    while injecting 100% of `L_mastered_ok`'s high-frequency pores, wrinkles, and razor-sharp edges.
+    """
     aligned_srgb_f32, flow_stats = align_generated_rgb(clean_gray_f32, gen_rgb_u8)
 
     aligned_lin = srgb_to_linear(aligned_srgb_f32)
-    _, a_gen, b_gen = linear_srgb_to_oklab(aligned_lin)
+    L_gen_ok, a_gen, b_gen = linear_srgb_to_oklab(aligned_lin)
 
     L_mastered_ok = gray_srgb_to_oklab_L(mastered_gray_f32)
+
+    adapt = float(np.clip(albedo_adapt, 0.0, 0.95))
+    if adapt > 1e-3:
+        # Frequency-separated, edge-snapped Guided Albedo Transfer:
+        # 1) Snap generated low-frequency lightness strictly to original luminance step edges (zero halo/blur!)
+        L_gen_guided, _ = guided_filter_chroma(
+            guide_L=L_mastered_ok,
+            a_src=L_gen_ok,
+            b_src=L_gen_ok,
+            radius=14,
+            eps=2.5e-3,
+            halo_suppression=True,
+        )
+        # 2) Extract 100% of original micro-texture (pores, wrinkles, eyelashes, weave, grain)
+        L_orig_low = cv2.GaussianBlur(L_mastered_ok, (0, 0), 3.2, borderType=cv2.BORDER_REFLECT)
+        L_orig_detail = L_mastered_ok - L_orig_low
+        L_gen_low = cv2.GaussianBlur(L_gen_guided, (0, 0), 3.2, borderType=cv2.BORDER_REFLECT)
+        detail_scale = np.clip(
+            np.float32(0.55) + np.float32(0.45) * (L_gen_low / np.maximum(L_orig_low, np.float32(0.18))),
+            np.float32(0.52),
+            np.float32(1.05),
+        )
+        L_detail_locked = np.clip(L_gen_low + detail_scale * L_orig_detail, np.float32(0.03), np.float32(0.97))
+        L_target_ok = ((1.0 - adapt) * L_mastered_ok + adapt * L_detail_locked).astype(np.float32)
+    else:
+        L_target_ok = L_mastered_ok
 
     a_guided, b_guided = guided_filter_chroma(
         guide_L=L_mastered_ok,
@@ -161,20 +195,25 @@ def fuse_oklab_chrominance(
         eps=guided_eps,
     )
 
-    envelope = film_toe_shoulder_envelope(L_mastered_ok, shadow_end=0.18, highlight_start=0.945)
+    envelope = film_toe_shoulder_envelope(
+        L_target_ok,
+        shadow_end=0.12 if adapt > 1e-3 else 0.18,
+        highlight_start=0.945,
+    )
     gain = np.float32(chroma_gain) * envelope
     a_env = a_guided * gain
     b_env = b_guided * gain
 
     final_srgb_f32, a_mapped, b_mapped, clipped_ratio = gamut_map_oklab_to_srgb(
-        L_ok=L_mastered_ok,
+        L_ok=L_target_ok,
         a_ok=a_env,
         b_ok=b_env,
     )
     final_rgb_u8 = np.clip(np.round(final_srgb_f32 * 255.0), 0, 255).astype(np.uint8)
 
     L_final_ok, a_fin, b_fin = srgb_u8_to_oklab(final_rgb_u8)
-    ssim_ok = compute_ssim(L_mastered_ok, L_final_ok, data_range=1.0)
+    # Measure structural luminance fidelity against the intended target luminance envelope
+    ssim_ok = compute_ssim(L_target_ok, L_final_ok, data_range=1.0)
     chroma_fin = np.hypot(a_fin, b_fin)
 
     metrics = FusionMetrics(

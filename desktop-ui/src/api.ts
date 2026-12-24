@@ -70,7 +70,11 @@ export const api = {
       method: "DELETE",
     }),
   getJobs: () => requestJson<{ jobs: RestorationJob[] }>("/api/jobs"),
-  uploadFiles: async (files: File[], settings: JobSettings, autoStart = false) => {
+  uploadFiles: async (
+    files: File[],
+    settings: JobSettings,
+    autoStart = false
+  ) => {
     const fd = new FormData();
     files.forEach((f) => fd.append("files", f));
     fd.append("auto_start", String(autoStart));
@@ -80,7 +84,11 @@ export const api = {
       { method: "POST", body: fd }
     );
   },
-  addLocalPaths: (paths: string[], settings: JobSettings, autoStart = false) =>
+  addLocalPaths: (
+    paths: string[],
+    settings: JobSettings,
+    autoStart = false
+  ) =>
     requestJson<{ created_ids: string[]; jobs: RestorationJob[] }>(
       "/api/jobs/paths",
       {
@@ -104,10 +112,35 @@ export const api = {
         body: JSON.stringify({ scene_spec: sceneSpec, settings }),
       }
     ),
+  rescanZones: (jobId: string) =>
+    requestJson<{ job: RestorationJob; jobs: RestorationJob[] }>(
+      `/api/jobs/${jobId}/rescan-zones`,
+      { method: "POST" }
+    ),
+  refineZones: (
+    jobId: string,
+    sceneSpec: SceneSpec,
+    modifiedIndices: number[],
+    directive = ""
+  ) =>
+    requestJson<{ scene_spec: SceneSpec }>(`/api/jobs/${jobId}/refine-zones`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scene_spec: sceneSpec,
+        modified_indices: modifiedIndices,
+        directive,
+      }),
+    }),
   cancelJob: (jobId: string) =>
     requestJson<{ job: RestorationJob; jobs: RestorationJob[] }>(
       `/api/jobs/${jobId}/cancel`,
       { method: "POST" }
+    ),
+  deleteOutputVersion: (jobId: string, outputId: string) =>
+    requestJson<{ job: RestorationJob; jobs: RestorationJob[] }>(
+      `/api/jobs/${jobId}/outputs/${outputId}`,
+      { method: "DELETE" }
     ),
   deleteJob: (jobId: string) =>
     requestJson<{ jobs: RestorationJob[] }>(`/api/jobs/${jobId}`, {
@@ -115,7 +148,7 @@ export const api = {
     }),
   exportJob: (
     jobId: string,
-    variantIndex: number,
+    outputId: string | null,
     resolution: "1x" | "2x",
     reveal = true
   ) =>
@@ -123,7 +156,8 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        variant_index: variantIndex,
+        output_id: outputId,
+        variant_index: 0,
         resolution,
         reveal,
       }),
@@ -131,6 +165,7 @@ export const api = {
   reveal: (payload: {
     target: "models" | "outputs" | "job_output";
     job_id?: string;
+    output_id?: string | null;
     variant_index?: number;
     resolution?: "1x" | "2x";
   }) =>

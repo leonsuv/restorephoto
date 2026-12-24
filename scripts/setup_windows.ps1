@@ -4,6 +4,7 @@
 # directories (preventing ggml.dll / cudart DLL collisions), and optionally builds the native WebView2 .exe.
 
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Root = Split-Path -Parent $PSScriptRoot
@@ -32,7 +33,7 @@ Write-Host "==> [2/4] Syncing Python 3.12 environment via uv ..." -ForegroundCol
 if (-not (Test-Path "$Root\.venv")) {
     uv venv --python 3.12
 }
-uv sync
+uv sync --extra dev
 
 # Helper: Download & extract a GitHub Release zip into a target folder (flattening single top-level subfolder if present)
 function Install-ReleaseZip {

@@ -1,3 +1,18 @@
+export interface StageTimingProfile {
+  profile_id: string;
+  source: "calibrated" | "hardware_tier" | string;
+  samples_recorded: number;
+  stage1_prep: number;
+  stage2_vlm: number;
+  stage2b_pup: number;
+  stage3_flux3: number;
+  stage3_fibo2: number;
+  stage4_fuse: number;
+  stage4_critic: number;
+  stage4b_upscale: number;
+  overhead: number;
+}
+
 export interface SystemInfo {
   os_name: string;
   arch: string;
@@ -13,6 +28,7 @@ export interface SystemInfo {
   llama_cli_path: string;
   models_dir: string;
   outputs_dir: string;
+  timing_profile?: StageTimingProfile;
 }
 
 export interface ModelItem {
@@ -76,7 +92,11 @@ export interface JobSettings {
   keep_border: boolean;
   use_pup: boolean;
   seed: number;
+  chroma_gain: number;
+  allow_albedo_shift?: boolean;
+  force_refresh: boolean;
   max_retries: number;
+  run_label: string;
 }
 
 export interface ZoneColor {
@@ -100,7 +120,37 @@ export interface SceneSpec {
   variants: VariantPalette[];
 }
 
-export interface VariantResult {
+export interface FusionMetrics {
+  ssim_luminance_ok: number;
+  flow_median_px: number;
+  flow_p95_raw_px: number;
+  flow_max_raw_px: number;
+  flow_fb_valid_ratio: number;
+  gamut_compressed_ratio: number;
+  mean_chroma_ok: number;
+  p90_chroma_ok: number;
+}
+
+export interface CriticVerdict {
+  passed: boolean;
+  quality_score: number;
+  bg_colored_ratio: number;
+  ab_ortho_spread: number;
+  vlm_summary: string;
+}
+
+export interface OutputVersion {
+  output_id: string;
+  version_num: number;
+  created_at: number;
+  label: string;
+  is_custom_zones: boolean;
+  wall_seconds: number;
+  settings: JobSettings;
+  width?: number;
+  height?: number;
+  aligned_input_url?: string | null;
+  scene_spec?: SceneSpec | null;
   variant_index: number;
   variant_name: string;
   variant_slug: string;
@@ -114,49 +164,56 @@ export interface VariantResult {
   output_2x_url: string | null;
   diagnostic_url: string | null;
   expanded_prompt: string;
-  fusion_metrics: {
-    ssim_luminance_ok: number;
-    flow_median_px: number;
-    flow_p95_raw_px: number;
-    flow_max_raw_px: number;
-    flow_fb_valid_ratio: number;
-    gamut_compressed_ratio: number;
-    mean_chroma_ok: number;
-    p90_chroma_ok: number;
-  };
-  critic_verdict: {
-    passed: boolean;
-    quality_score: number;
-    bg_colored_ratio: number;
-    ab_ortho_spread: number;
-    vlm_summary: string;
-  };
+  fusion_metrics: FusionMetrics;
+  critic_verdict: CriticVerdict;
 }
+
+export type VariantResult = OutputVersion;
 
 export interface RestorationJob {
   id: string;
   filename: string;
   input_path: string;
   output_dir: string;
+  file_hash?: string;
   status: "idle" | "queued" | "running" | "completed" | "cancelled" | "error";
   is_sample: boolean;
   stage_code: string;
   progress: number;
   message: string;
   error: string;
+  started_at?: number | null;
+  finished_at?: number | null;
+  eta_seconds?: number | null;
+  eta_updated_at?: number | null;
   settings: JobSettings;
+  active_run_settings?: (JobSettings & { _custom_recolor?: boolean }) | null;
+  raw_input_url?: string | null;
   input_url: string | null;
   mastered_gray_url: string | null;
   width: number;
   height: number;
+  raw_width?: number;
+  raw_height?: number;
   prep: {
     color_state: string;
     jpeg_blockiness: number;
     jpeg_grid_offset: [number, number];
-    border: { top: number; bottom: number; left: number; right: number; orig_w: number; orig_h: number };
+    border: {
+      top: number;
+      bottom: number;
+      left: number;
+      right: number;
+      orig_w: number;
+      orig_h: number;
+    };
   } | null;
   scene_spec: SceneSpec | null;
-  variants: VariantResult[];
+  outputs: OutputVersion[];
+  latest_output_id?: string | null;
+  next_version_num?: number;
+  variants: OutputVersion[];
 }
 
 export type ViewMode = "split" | "side" | "after" | "luminance" | "diagnostic";
+export type CompareSource = "original" | "luminance" | string; // string = output_id for direct A/B version comparison

@@ -1,7 +1,7 @@
 [project]
 name = "restorephoto"
-version = "0.1.0"
-description = "Local historical photo restoration & OKLab colorization engine for Apple Silicon (stable-diffusion.cpp + llama.cpp)"
+version = "0.3.0"
+description = "Local historical photo restoration & OKLab colorization suite for Windows NVIDIA CUDA & macOS Apple Silicon (stable-diffusion.cpp + llama.cpp)"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = [

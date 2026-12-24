@@ -200,3 +200,36 @@ def test_variant_override_propagates_to_split_hero_subzones() -> None:
     assert "olive-green" not in inst_v2
     assert "soft beige canvas" in inst_v2
 
+
+def test_achromatic_zone_sanitizer_and_guided_albedo_transfer() -> None:
+    from restorephoto.describe import SceneSpec, ZoneColor, compile_edit_instruction, sanitize_achromatic_zones
+
+    zones = [
+        ZoneColor("steam locomotive", "center", "painted steel", "dark green with green sheen on smokestack and boiler"),
+        ZoneColor("woman's face and hands", "center", "fair skin with wrinkles", "afro american woman, rich dark ebony brown skin"),
+    ]
+    achromatic = [
+        ZoneColor("locomotive boiler", "center", "steel", "dark grey"),
+        ZoneColor("locomotive smokestack", "right", "metal", "dark charcoal grey"),
+        ZoneColor("locomotive cab windows", "upper", "glass", "clear transparent glass"),
+        ZoneColor("woman's mouth", "center", "skin", "neutral white"),
+    ]
+    cleaned = sanitize_achromatic_zones(zones, achromatic)
+    assert [a.zone for a in cleaned] == ["locomotive cab windows"]
+
+    spec = SceneSpec("1930s scene", "overcast daylight", zones=zones, achromatic_zones=achromatic)
+    inst, _, _ = compile_edit_instruction(spec, backend="fibo2", modified_zone_indices={1})
+    assert "fair skin" not in inst
+    assert "locomotive boiler" not in inst
+    assert "afro american woman" in inst
+
+    # Verify Guided Albedo Transfer darkens lightness while preserving high-frequency detail
+    yy, xx = np.mgrid[0:96, 0:96].astype(np.float32)
+    orig_gray = (0.76 + 0.04 * np.sin(xx * 0.6) * np.cos(yy * 0.6)).astype(np.float32)
+    dark_gen = np.full((96, 96, 3), [72, 46, 33], dtype=np.uint8)
+    fused_locked, _, _, _ = fuse_oklab_chrominance(orig_gray, orig_gray, dark_gen, albedo_adapt=0.0)
+    fused_albedo, _, _, _ = fuse_oklab_chrominance(orig_gray, orig_gray, dark_gen, albedo_adapt=0.85)
+    assert float(np.mean(fused_albedo)) < float(np.mean(fused_locked)) - 60.0
+    assert float(np.std(fused_albedo[..., 0].astype(np.float32))) > 2.5
+
+

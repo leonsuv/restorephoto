@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 from rich.console import Console
 
+from restorephoto.color_math import linear_to_srgb, srgb_u8_to_oklab
 from restorephoto.colorize import run_stage3_colorize
 from restorephoto.critic import CriticVerdict, audit_candidate, render_diagnostic_sheet
 from restorephoto.describe import (
@@ -23,6 +24,7 @@ from restorephoto.describe import (
     ZoneColor,
     analyze_scene_vlm,
     compile_edit_instruction,
+    has_albedo_shift_keywords,
     upsample_prompt_flux3_pup,
 )
 from restorephoto.fuse import (
@@ -88,6 +90,10 @@ def restore_single_photo(
     use_pup: bool = True,
     base_seed: int = 42,
     max_critic_rounds: int = 3,
+    chroma_gain_override: float | None = None,
+    albedo_adapt: float | None = None,
+    run_tag: str = "",
+    force_refresh: bool = False,
     cache_root: Path | None = None,
     custom_scene_spec: SceneSpec | None = None,
     progress_callback: ProgressCallback | None = None,
@@ -134,30 +140,57 @@ def restore_single_photo(
     mastered_gray = _load_16bit_gray_f32(prep.mastered_gray_path)
     target_h, target_w = clean_gray.shape
 
-    # --- STAGE 2: VLM Scene Inventory (cached or overridden via UI Zone Editor) ---
+    # --- STAGE 2: VLM Scene Inventory (cached base spec; custom UI Zone Edits never overwrite base scene_spec.json!) ---
     _emit("stage2_vlm", 10.0, "Stufe 2/4: Szenen-KI analysiert Epoche, Licht & alle Bildzonen …")
     spec_cache = work_dir / "scene_spec.json"
+    base_spec_for_diff: SceneSpec | None = None
+    if spec_cache.is_file():
+        try:
+            bd = json.loads(spec_cache.read_text(encoding="utf-8"))
+            base_spec_for_diff = SceneSpec(
+                era_and_setting=bd["era_and_setting"],
+                lighting_and_weather=bd["lighting_and_weather"],
+                zones=[ZoneColor(**z) for z in bd["zones"]],
+                achromatic_zones=[ZoneColor(**a) for a in bd["achromatic_zones"]],
+                variants=[
+                    VariantPalette(
+                        name=v["name"],
+                        slug=v["slug"],
+                        hero_overrides=[ZoneColor(**o) for o in v.get("hero_overrides", [])],
+                    )
+                    for v in bd.get("variants", [])
+                ],
+                raw_vlm_stats=bd.get("raw_vlm_stats", {}),
+            )
+        except Exception:
+            base_spec_for_diff = None
+
+    modified_zone_indices: set[int] = set()
+    auto_albedo_requested = False
+
     if custom_scene_spec is not None:
         spec = custom_scene_spec
-        spec_cache.write_text(json.dumps(spec.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
-        console.print(f"  [bold]Stage 2 (VLM):[/bold] using user-customized scene_spec ({len(spec.zones)} zones)")
-    elif spec_cache.is_file():
-        cached_data = json.loads(spec_cache.read_text(encoding="utf-8"))
-        spec = SceneSpec(
-            era_and_setting=cached_data["era_and_setting"],
-            lighting_and_weather=cached_data["lighting_and_weather"],
-            zones=[ZoneColor(**z) for z in cached_data["zones"]],
-            achromatic_zones=[ZoneColor(**a) for a in cached_data["achromatic_zones"]],
-            variants=[
-                VariantPalette(
-                    name=v["name"],
-                    slug=v["slug"],
-                    hero_overrides=[ZoneColor(**o) for o in v.get("hero_overrides", [])],
-                )
-                for v in cached_data.get("variants", [])
-            ],
-            raw_vlm_stats=cached_data.get("raw_vlm_stats", {}),
+        custom_tag = run_tag or "edit"
+        (work_dir / f"scene_spec_custom_{custom_tag}.json").write_text(
+            json.dumps(spec.to_dict(), indent=2, ensure_ascii=False),
+            encoding="utf-8",
         )
+        for idx, z in enumerate(spec.zones):
+            base_z = (
+                base_spec_for_diff.zones[idx]
+                if (base_spec_for_diff and idx < len(base_spec_for_diff.zones))
+                else None
+            )
+            if base_z is None or z.color_description.strip() != base_z.color_description.strip():
+                modified_zone_indices.add(idx)
+                if has_albedo_shift_keywords(z.color_description):
+                    auto_albedo_requested = True
+        console.print(
+            f"  [bold]Stage 2 (VLM):[/bold] using user-customized scene_spec "
+            f"({len(spec.zones)} zones, {len(modified_zone_indices)} modified, albedo_shift={auto_albedo_requested})"
+        )
+    elif base_spec_for_diff is not None:
+        spec = base_spec_for_diff
         console.print(f"  [bold]Stage 2 (VLM):[/bold] loaded cached scene_spec.json ({len(spec.zones)} zones)")
     else:
         spec = analyze_scene_vlm(
@@ -179,11 +212,19 @@ def restore_single_photo(
         v_base_pct = 16.0 + v_idx * span_per_variant
         v_prefix = f"[Variante {v_idx+1}/{num_variants}] " if num_variants > 1 else ""
         critic_feedback = ""
-        chroma_gain = 1.10 if backend == "flux3" else 1.0
+        default_cg = 1.10 if backend == "flux3" else 1.0
+        chroma_gain = float(chroma_gain_override) if chroma_gain_override is not None else default_cg
         guided_radius = 4
+
+        eff_albedo_adapt = (
+            float(albedo_adapt)
+            if albedo_adapt is not None
+            else (0.85 if auto_albedo_requested else 0.0)
+        )
 
         best_candidate: tuple[
             float,
+            np.ndarray,
             np.ndarray,
             np.ndarray,
             np.ndarray,
@@ -204,6 +245,7 @@ def restore_single_photo(
                 variant_index=v_idx,
                 backend=backend,
                 critic_feedback=critic_feedback,
+                modified_zone_indices=modified_zone_indices,
             )
             if v_idx >= len(spec.variants) and v_idx > 0:
                 v_slug = f"{v_slug}_seed{seed}"
@@ -220,9 +262,15 @@ def restore_single_photo(
                 inst_hash = hashlib.sha256(raw_inst.encode("utf-8")).hexdigest()[:10]
                 pup_cache = work_dir / f"pup_v{v_idx}_r{round_idx}_{inst_hash}.txt"
                 legacy_pup_cache = work_dir / f"pup_v{v_idx}_r{round_idx}.txt"
-                if pup_cache.is_file():
+                if pup_cache.is_file() and not force_refresh:
                     final_prompt = pup_cache.read_text(encoding="utf-8").strip()
-                elif v_idx == 0 and not critic_feedback and custom_scene_spec is None and legacy_pup_cache.is_file():
+                elif (
+                    not force_refresh
+                    and v_idx == 0
+                    and not critic_feedback
+                    and custom_scene_spec is None
+                    and legacy_pup_cache.is_file()
+                ):
                     final_prompt = legacy_pup_cache.read_text(encoding="utf-8").strip()
                 else:
                     final_prompt, pup_stats = upsample_prompt_flux3_pup(
@@ -251,6 +299,7 @@ def restore_single_photo(
                 pct_now = v_base_pct + (0.16 + 0.64 * frac) * span_per_variant
                 _emit("stage3_dit", pct_now, f"{v_prefix}Stufe 3/4: {detail}{round_note}")
 
+            stage_tag = f"{run_tag}_v{v_idx+1}_r{round_idx}" if run_tag else f"v{v_idx+1}_r{round_idx}"
             gen_rgb, _, dit_stats = run_stage3_colorize(
                 ref_padded_path=prep.ref_padded_path,
                 pad_info=prep.dit_pad,
@@ -261,7 +310,8 @@ def restore_single_photo(
                 backend=backend,
                 flux3_quant=flux3_quant,
                 seed=seed,
-                tag=f"v{v_idx+1}_r{round_idx}",
+                tag=stage_tag,
+                force_refresh=force_refresh,
                 cancel_event=cancel_event,
                 on_step_progress=_on_dit_step,
             )
@@ -283,6 +333,12 @@ def restore_single_photo(
                 gen_rgb_u8=gen_rgb,
                 guided_radius=guided_radius,
                 chroma_gain=chroma_gain,
+                albedo_adapt=eff_albedo_adapt,
+            )
+            eff_gray_1x = (
+                linear_to_srgb(np.clip(srgb_u8_to_oklab(fused_rgb)[0], 0.0, 1.0) ** np.float32(3.0))
+                if eff_albedo_adapt > 1e-3
+                else mastered_gray
             )
             s4_sec = round(time.perf_counter() - t_s4, 3)
 
@@ -326,6 +382,7 @@ def restore_single_photo(
                 fused_rgb,
                 a_1x,
                 b_1x,
+                eff_gray_1x,
                 f_metrics,
                 verdict,
                 final_prompt,
@@ -341,7 +398,8 @@ def restore_single_photo(
                 break
 
             critic_feedback = verdict.recommended_feedback
-            chroma_gain = verdict.recommended_chroma_gain
+            if chroma_gain_override is None:
+                chroma_gain = verdict.recommended_chroma_gain
             guided_radius = verdict.recommended_guided_radius
 
         assert best_candidate is not None
@@ -350,6 +408,7 @@ def restore_single_photo(
             win_rgb,
             win_a,
             win_b,
+            win_eff_gray,
             win_metrics,
             win_verdict,
             win_prompt,
@@ -359,16 +418,17 @@ def restore_single_photo(
             win_slug,
         ) = best_candidate
 
+        tag_part = f"_{run_tag}" if run_tag else ""
         suffix = f"_{win_slug}" if num_variants > 1 else ""
         out_1x_img = (
             reattach_cleaned_border(win_rgb, orig_full_rgb, prep.border, scale=1)
             if keep_border
             else win_rgb
         )
-        out_1x_path = output_dir / f"{stem}_restored_1x{suffix}.png"
+        out_1x_path = output_dir / f"{stem}{tag_part}_restored_1x{suffix}.png"
         cv2.imwrite(str(out_1x_path), cv2.cvtColor(out_1x_img, cv2.COLOR_RGB2BGR))
 
-        final_diag_path = output_dir / f"{stem}_diagnostic_300pct{suffix}.png"
+        final_diag_path = output_dir / f"{stem}{tag_part}_diagnostic_300pct{suffix}.png"
         peak_gb = max(
             win_stats["stage2_vlm"].get("peak_footprint_gb", 0.0),
             win_stats["stage2b_pup"].get("peak_footprint_gb", 0.0),
@@ -393,7 +453,7 @@ def restore_single_photo(
             )
             console.print("  [bold]Stage 4b (2x Luminance Upscale):[/bold] running deterministic RealESRGAN_x2 + 25% grain...")
             rgb_2x, sr_stats = upscale_2x_luminance_and_fuse(
-                mastered_gray_f32=mastered_gray,
+                mastered_gray_f32=win_eff_gray,
                 a_1x=win_a,
                 b_1x=win_b,
                 work_dir=work_dir,
@@ -405,7 +465,7 @@ def restore_single_photo(
                 if keep_border
                 else rgb_2x
             )
-            out_2x_path = output_dir / f"{stem}_restored_2x{suffix}.png"
+            out_2x_path = output_dir / f"{stem}{tag_part}_restored_2x{suffix}.png"
             cv2.imwrite(str(out_2x_path), cv2.cvtColor(out_2x_img, cv2.COLOR_RGB2BGR))
             out_2x_str = str(out_2x_path)
 
@@ -436,7 +496,8 @@ def restore_single_photo(
         scene_spec=spec.to_dict(),
         variants=deliverables,
     )
-    report_path = output_dir / f"{stem}_metrics.json"
+    tag_part = f"_{run_tag}" if run_tag else ""
+    report_path = output_dir / f"{stem}{tag_part}_metrics.json"
     report_path.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
     _emit("completed", 100.0, "Restaurierung abgeschlossen ✓")
     console.print(f"[bold green]✓ Saved[/bold green] {deliverables[0].output_1x_path} & {report_path.name} in {total_sec:.1f}s")

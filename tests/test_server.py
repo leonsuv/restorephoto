@@ -7,6 +7,8 @@ import numpy as np
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from restorephoto.estimator import estimate_hardware_baseline, estimate_run_seconds
+import restorephoto.server as server_mod
 from restorephoto.server import create_app
 
 
@@ -24,6 +26,18 @@ def test_server_system_models_and_upload_flow() -> None:
     assert sys_data["ram_total_gb"] >= 8.0
     assert "gpu_backend" in sys_data
     assert "models_dir" in sys_data
+    assert "timing_profile" in sys_data
+    tp = sys_data["timing_profile"]
+    assert tp["stage3_flux3"] > tp["stage3_fibo2"] > 0
+
+    # Verify cross-hardware M4 Air vs RTX 3060 Ti baseline scaling & settings formula
+    p_cuda = estimate_hardware_baseline("CUDA", "NVIDIA GeForce RTX 3060 Ti")
+    p_m4 = estimate_hardware_baseline("Metal", "Apple M4")
+    t_fibo_warm = estimate_run_seconds(p_cuda, {"backend": "fibo2", "variants": 1, "upscale": "2x"}, has_cached_scene_spec=True)
+    t_flux_warm = estimate_run_seconds(p_cuda, {"backend": "flux3", "use_pup": True, "variants": 1, "upscale": "2x"}, has_cached_scene_spec=True)
+    t_flux_cold = estimate_run_seconds(p_cuda, {"backend": "flux3", "use_pup": True, "variants": 1, "upscale": "2x"}, has_cached_scene_spec=False)
+    t_m4_cold = estimate_run_seconds(p_m4, {"backend": "flux3", "use_pup": True, "variants": 1, "upscale": "2x"}, has_cached_scene_spec=False)
+    assert t_fibo_warm < t_flux_warm < t_flux_cold < t_m4_cold
 
     r_mod = client.get("/api/models")
     assert r_mod.status_code == 200
@@ -59,6 +73,56 @@ def test_server_system_models_and_upload_flow() -> None:
 
     r_bad = client.get("/api/media/nonexistent_token_12345")
     assert r_bad.status_code == 404
+
+    # Upload the exact same image bytes again and verify Input Collection deduplication
+    buf2 = io.BytesIO(buf.getvalue())
+    r_dup = client.post(
+        "/api/jobs/upload",
+        files=[("files", ("family_1958_copy.jpg", buf2.getvalue(), "image/jpeg"))],
+        data={"auto_start": "false"},
+    )
+    assert r_dup.status_code == 200
+    assert r_dup.json()["created"][0]["id"] == job["id"]
+    assert "outputs" in job
+
+    # Verify /refine-zones endpoint contract before deleting job
+    orig_refine = server_mod.refine_zones_vlm
+    orig_installed = server_mod.is_model_installed
+    orig_find_llama = server_mod.find_llama_mtmd_cli
+    try:
+        server_mod.is_model_installed = lambda _k: (True, None)
+        server_mod.find_llama_mtmd_cli = lambda: server_mod.Path(__file__)
+
+        def _fake_refine(image_path, scene_spec_dict, modified_indices, work_dir, directive=""):
+            out = dict(scene_spec_dict)
+            out["zones"] = [dict(z) for z in scene_spec_dict.get("zones", [])]
+            for i in modified_indices:
+                out["zones"][i]["color_description"] = f"refined english pigment ({directive or 'edit'})"
+            return out
+
+        server_mod.refine_zones_vlm = _fake_refine
+        sample_spec = {
+            "era_and_setting": "1936 Manhattan skyline",
+            "lighting_and_weather": "natural daylight",
+            "zones": [
+                {"zone": "upper sky", "location": "top", "material": "sky", "color_description": "2037 cyberpunk sky"},
+                {"zone": "river surface", "location": "left", "material": "water", "color_description": "grey-blue water"},
+            ],
+            "achromatic_zones": [],
+            "variants": [],
+        }
+        r_ref = client.post(
+            f"/api/jobs/{job['id']}/refine-zones",
+            json={"scene_spec": sample_spec, "modified_indices": [0], "directive": ""},
+        )
+        assert r_ref.status_code == 200
+        refined = r_ref.json()["scene_spec"]
+        assert refined["zones"][0]["color_description"] == "refined english pigment (edit)"
+        assert refined["zones"][1]["color_description"] == "grey-blue water"
+    finally:
+        server_mod.refine_zones_vlm = orig_refine
+        server_mod.is_model_installed = orig_installed
+        server_mod.find_llama_mtmd_cli = orig_find_llama
 
     # Delete uploaded job
     r_del = client.delete(f"/api/jobs/{job['id']}")

@@ -1,14 +1,5 @@
 import React from "react";
-import {
-  CheckCircle2,
-  Download,
-  FolderOpen,
-  HardDrive,
-  Trash2,
-  X,
-  AlertTriangle,
-  Cpu,
-} from "lucide-react";
+import { Download, FolderOpen, Trash2, X } from "lucide-react";
 import type { DownloadState, ModelsResponse, SystemInfo } from "../types";
 
 interface ModelManagerModalProps {
@@ -32,11 +23,11 @@ function formatBytes(bytes: number): string {
 }
 
 function formatEta(sec: number | null): string {
-  if (sec === null || sec <= 0) return "Berechne …";
-  if (sec < 60) return `~${Math.ceil(sec)} s`;
+  if (sec === null || sec <= 0) return "…";
+  if (sec < 60) return `${Math.ceil(sec)}s`;
   const m = Math.floor(sec / 60);
   const s = Math.round(sec % 60);
-  return `~${m}m ${s}s`;
+  return `${m}m ${s}s`;
 }
 
 export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
@@ -57,102 +48,63 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
   const freeGb = modelsData?.free_disk_gb ?? system?.disk_free_gb ?? 0;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 650 }}>
-              KI-Modell-Manager & Download-Assistent
-            </div>
-            <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-              Alle Modelle laufen 100 % lokal und offline ohne Cloud-Kosten oder
-              Wasserzeichen.
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <button className="btn-ghost-sm" onClick={onRevealModelsDir}>
-              <FolderOpen size={14} />
-              Modell-Ordner öffnen
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-top">
+          <span className="modal-title">Lokale KI-Modelle & Laufzeitumgebung</span>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <button className="tool-btn" onClick={onRevealModelsDir}>
+              <FolderOpen size={12} /> Ordner
             </button>
-            <button className="btn-ghost-sm" onClick={onClose}>
-              <X size={15} />
+            <button className="tool-btn" onClick={onClose}>
+              <X size={13} />
             </button>
           </div>
         </div>
 
-        <div className="modal-body">
-          {/* System & Runtime Health */}
-          <div className="sys-grid">
-            <div className="sys-box">
-              <div className="sys-box-label">Hardware-Beschleunigung</div>
-              <div
-                className="sys-box-val"
-                style={{ display: "flex", alignItems: "center", gap: 6 }}
-              >
-                <Cpu size={14} color="#60a5fa" />
+        <div className="modal-content">
+          {/* Hardware & Runtime Grid */}
+          <div className="hw-strip">
+            <div className="hw-cell">
+              <span className="hw-k">GPU / Backend</span>
+              <span className="hw-v">
                 {system
-                  ? `${system.gpu_name} (${system.gpu_backend})`
-                  : "Erkenne …"}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                  ? `${system.gpu_name.replace("NVIDIA GeForce ", "")} (${
+                      system.gpu_backend
+                    })`
+                  : "…"}
+              </span>
+              <span className="mono" style={{ fontSize: 10.5, color: "var(--text-lo)" }}>
                 {system ? `${system.ram_total_gb} GB RAM · ${system.os_name}` : ""}
-              </div>
+              </span>
             </div>
 
-            <div className="sys-box">
-              <div className="sys-box-label">Lokale C++-Runtimes</div>
-              <div className="sys-box-val" style={{ display: "flex", gap: 8 }}>
-                <span
-                  className={`badge ${system?.sd_cli_ready ? "ok" : "err"}`}
-                >
-                  sd-cli {system?.sd_cli_ready ? "Bereit ✓" : "Fehlt"}
-                </span>
-                <span
-                  className={`badge ${system?.llama_cli_ready ? "ok" : "err"}`}
-                >
-                  llama-mtmd {system?.llama_cli_ready ? "Bereit ✓" : "Fehlt"}
-                </span>
-              </div>
-              <div
-                style={{
-                  fontSize: 11,
-                  color: "var(--text-muted)",
-                  marginTop: 2,
-                }}
-              >
-                Prozess-isoliert (&lt; 5,7 GB Peak-RAM)
-              </div>
+            <div className="hw-cell">
+              <span className="hw-k">C++ Inferenz-Kerne</span>
+              <span className="hw-v mono" style={{ fontSize: 11.5 }}>
+                sd-cli: {system?.sd_cli_ready ? "OK" : "FEHLT"} · llama:{" "}
+                {system?.llama_cli_ready ? "OK" : "FEHLT"}
+              </span>
+              <span style={{ fontSize: 10.5, color: "var(--text-lo)" }}>
+                Isolierte Subprozesse
+              </span>
             </div>
 
-            <div className="sys-box">
-              <div className="sys-box-label">Freier SSD-Speicherplatz</div>
-              <div
-                className="sys-box-val tabular"
-                style={{ display: "flex", alignItems: "center", gap: 6 }}
-              >
-                <HardDrive size={14} color="#34d399" />
-                {freeGb.toFixed(1)} GB verfügbar
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                Downloads unterstützen Pause / Fortsetzen
-              </div>
+            <div className="hw-cell">
+              <span className="hw-k">Freier Speicher</span>
+              <span className="hw-v mono">{freeGb.toFixed(1)} GB</span>
+              <span style={{ fontSize: 10.5, color: "var(--text-lo)" }}>
+                100 % Offline-Betrieb
+              </span>
             </div>
           </div>
 
-          {/* Active Download Progress Banner */}
+          {/* Active Download Progress */}
           {download && (download.active || download.status === "error") && (
-            <div className="dl-banner">
+            <div className="pack-box">
               {download.status === "error" ? (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    color: "#fca5a5",
-                  }}
-                >
-                  <AlertTriangle size={16} />
-                  <span>Download-Fehler: {download.error}</span>
+                <div style={{ color: "#fca5a5", fontSize: 12 }}>
+                  Download-Fehler: {download.error}
                 </div>
               ) : (
                 <>
@@ -163,37 +115,35 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
                       alignItems: "center",
                     }}
                   >
-                    <div style={{ fontWeight: 600 }}>
-                      Lade Modell ({download.file_index}/{download.file_total}):{" "}
-                      <span style={{ color: "#93c5fd" }}>
-                        {download.current_name}
-                      </span>
-                    </div>
-                    <button className="btn-danger" onClick={onCancelDownload}>
+                    <span style={{ fontWeight: 500 }}>
+                      ({download.file_index}/{download.file_total}){" "}
+                      {download.current_name}
+                    </span>
+                    <button className="btn-stop" onClick={onCancelDownload}>
                       Abbrechen
                     </button>
                   </div>
-                  <div className="progress-track">
+                  <div className="strip-track">
                     <div
-                      className="progress-fill"
+                      className="strip-fill"
                       style={{ width: `${download.percent}%` }}
                     />
                   </div>
                   <div
-                    className="tabular"
+                    className="mono"
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
-                      fontSize: 11.5,
-                      color: "var(--text-secondary)",
+                      fontSize: 11,
+                      color: "var(--text-mid)",
                     }}
                   >
                     <span>
                       {formatBytes(download.downloaded_bytes)} /{" "}
-                      {formatBytes(download.total_bytes)} ({download.percent}%)
+                      {formatBytes(download.total_bytes)}
                     </span>
                     <span>
-                      {download.speed_mbps.toFixed(1)} MB/s · Restzeit{" "}
+                      {download.speed_mbps.toFixed(1)} MB/s · ETA{" "}
                       {formatEta(download.eta_seconds)}
                     </span>
                   </div>
@@ -202,38 +152,42 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
             </div>
           )}
 
-          {/* 1-Click Curated Model Packs */}
+          {/* Model Packs */}
           <div>
-            <div className="section-label">1-Klick Komplett-Pakete</div>
-            <div className="pack-grid">
+            <div className="insp-label" style={{ marginBottom: 7 }}>
+              Modell-Pakete
+            </div>
+            <div className="packs-row">
               {(modelsData?.packs || []).map((pack) => (
-                <div
-                  key={pack.id}
-                  className={`pack-card ${
-                    pack.id === "quality" ? "recommended" : ""
-                  }`}
-                >
+                <div key={pack.id} className="pack-box">
                   <div>
                     <div
                       style={{
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
-                        gap: 8,
                       }}
                     >
-                      <span style={{ fontWeight: 650, fontSize: 13.5 }}>
+                      <span style={{ fontWeight: 600, fontSize: 12.5 }}>
                         {pack.title}
                       </span>
-                      <span className={`badge ${pack.ready ? "ok" : "run"}`}>
-                        {pack.ready ? "Komplett ✓" : pack.badge}
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: 10.5,
+                          color: pack.ready
+                            ? "var(--signal-ok)"
+                            : "var(--text-lo)",
+                        }}
+                      >
+                        {pack.ready ? "BEREIT" : `${pack.total_gb.toFixed(1)} GB`}
                       </span>
                     </div>
                     <div
                       style={{
-                        fontSize: 12,
-                        color: "var(--text-secondary)",
-                        marginTop: 5,
+                        fontSize: 11.5,
+                        color: "var(--text-mid)",
+                        marginTop: 4,
                       }}
                     >
                       {pack.subtitle}
@@ -248,35 +202,20 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
                     }}
                   >
                     <span
-                      className="tabular"
-                      style={{ fontSize: 11.5, color: "var(--text-muted)" }}
+                      className="mono"
+                      style={{ fontSize: 10.5, color: "var(--text-lo)" }}
                     >
                       {pack.ready
-                        ? `Alle ${pack.keys.length} Komponenten bereit`
-                        : `Fehlend: ${pack.missing_gb.toFixed(2)} GB (${
-                            pack.missing_keys.length
-                          } Dateien)`}
+                        ? `${pack.keys.length}/${pack.keys.length} Dateien installiert`
+                        : `${pack.missing_gb.toFixed(2)} GB ausstehend`}
                     </span>
-                    {pack.ready ? (
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          color: "#34d399",
-                          fontWeight: 600,
-                          fontSize: 12,
-                        }}
-                      >
-                        <CheckCircle2 size={15} /> Einsatzbereit
-                      </span>
-                    ) : (
+                    {!pack.ready && (
                       <button
-                        className="btn-secondary"
+                        className="btn-outline"
                         disabled={isDownloading}
                         onClick={() => onDownloadPack(pack.id)}
                       >
-                        <Download size={14} /> Paket laden
+                        <Download size={12} /> Laden
                       </button>
                     )}
                   </div>
@@ -285,41 +224,41 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
             </div>
           </div>
 
-          {/* Individual Model List */}
+          {/* Individual Model Files */}
           <div>
-            <div className="section-label">Einzelne Modell-Dateien</div>
-            <div className="model-table">
+            <div className="insp-label" style={{ marginBottom: 7 }}>
+              Installierte Gewichte
+            </div>
+            <div className="models-list">
               {(modelsData?.models || []).map((m) => (
-                <div key={m.key} className="model-row">
+                <div key={m.key} className="model-line">
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div
                       style={{
                         display: "flex",
                         alignItems: "center",
                         gap: 8,
-                        flexWrap: "wrap",
                       }}
                     >
-                      <span style={{ fontWeight: 600, fontSize: 12.5 }}>
+                      <span
+                        className={`led ${m.installed ? "ok" : "warn"}`}
+                      />
+                      <span style={{ fontWeight: 500, fontSize: 12 }}>
                         {m.display_name || m.filename}
                       </span>
                       <span
-                        className="tabular"
-                        style={{ fontSize: 11, color: "var(--text-muted)" }}
+                        className="mono"
+                        style={{ fontSize: 10.5, color: "var(--text-lo)" }}
                       >
                         {m.size_gb.toFixed(2)} GB
-                      </span>
-                      <span
-                        className={`badge ${m.installed ? "ok" : "idle"}`}
-                      >
-                        {m.installed ? "Installiert ✓" : "Nicht geladen"}
                       </span>
                     </div>
                     <div
                       style={{
-                        fontSize: 11.5,
-                        color: "var(--text-secondary)",
+                        fontSize: 11,
+                        color: "var(--text-lo)",
                         marginTop: 2,
+                        paddingLeft: 14,
                       }}
                     >
                       {m.description}
@@ -329,20 +268,19 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
                   <div>
                     {m.installed ? (
                       <button
-                        className="btn-ghost-sm"
-                        title="Modell löschen, um Speicherplatz freizugeben"
+                        className="tool-btn"
                         disabled={isDownloading}
                         onClick={() => onDeleteModel(m.key)}
                       >
-                        <Trash2 size={13} /> Löschen
+                        <Trash2 size={11} />
                       </button>
                     ) : (
                       <button
-                        className="btn-secondary"
+                        className="btn-outline"
                         disabled={isDownloading}
                         onClick={() => onDownloadKey(m.key)}
                       >
-                        <Download size={13} /> Laden
+                        <Download size={11} /> Laden
                       </button>
                     )}
                   </div>

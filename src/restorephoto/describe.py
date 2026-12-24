@@ -183,6 +183,7 @@ def analyze_scene_vlm(
     image_path: Path,
     work_dir: Path,
     residual_hint: str = "none",
+    temperature: float = 0.0,
     cancel_event: threading.Event | None = None,
 ) -> SceneSpec:
     """Run Qwen3-VL-4B via llama-mtmd-cli to produce exhaustive `scene_spec.json`."""
@@ -199,7 +200,7 @@ def analyze_scene_vlm(
         work_dir=work_dir,
         system_prompt=VLM_SCENE_SYSTEM_PROMPT,
         max_tokens=1800,
-        temp=0.0,
+        temp=temperature,
         cancel_event=cancel_event,
     )
 
@@ -274,7 +275,7 @@ def analyze_scene_vlm(
         era_and_setting=era_clean,
         lighting_and_weather=str(data.get("lighting_and_weather", "natural overcast daylight")),
         zones=zones,
-        achromatic_zones=achromatic,
+        achromatic_zones=sanitize_achromatic_zones(zones, achromatic),
         variants=variants,
         raw_vlm_stats=stats,
     )
@@ -371,33 +372,152 @@ def _zones_for_variant(spec: SceneSpec, variant_index: int) -> tuple[list[ZoneCo
     return merged, v.name, v.slug
 
 
+_CONFLICTING_TONE_WORDS_RE = re.compile(
+    r"\b(fair|pale|white|caucasian|light[- ]skinned|blonde|blond|beige|ivory|rosy|pinkish)\b",
+    flags=re.IGNORECASE,
+)
+
+_ALBEDO_SHIFT_TRIGGER_RE = re.compile(
+    r"\b(black|afro|african|ebony|espresso|mahogany|dark[- ]brown|deep[- ]brown|dark[- ]skin|"
+    r"charcoal|jet[- ]black|midnight|deep[- ]navy|snow[- ]white|pure[- ]white|bright[- ]white|"
+    r"platinum|blonde|schwarz|dunkel)\b",
+    flags=re.IGNORECASE,
+)
+
+
+_TRUE_ACHROMATIC_SURFACES = (
+    "glass",
+    "window",
+    "windshield",
+    "pane",
+    "headlight",
+    "lens",
+    "tire",
+    "tyre",
+    "rubber",
+    "snow",
+    "ice",
+    "frost",
+    "steam",
+    "smoke",
+    "vapor",
+    "sclera",
+    "eye",
+    "teeth",
+    "chrome",
+    "mirror",
+    "interior shadow",
+    "shadowed interior",
+)
+
+_STOP_NOUNS = {
+    "the", "and", "with", "from", "under", "over", "near", "left", "right",
+    "upper", "lower", "center", "middle", "front", "back", "behind", "side",
+    "part", "area", "zone", "main", "subtle", "dark", "light", "pale", "soft",
+    "faded", "slight", "natural", "muted", "surface", "texture", "sheen",
+}
+
+
+def sanitize_achromatic_zones(
+    zones: list[ZoneColor],
+    achromatic_zones: list[ZoneColor],
+) -> list[ZoneColor]:
+    """Keep ONLY genuine transparent/colorless physics (glass, tires, snow, steam, sclera, chrome)
+    and drop any bogus VLM grey-locks on paintable parts (e.g. locomotive boiler/smokestack/nose or human hands/mouth)
+    especially when `zones` explicitly describes coloring those parts!
+    """
+    colored_text = " ".join(f"{z.zone} {z.color_description}".lower() for z in zones)
+    colored_words = set(re.findall(r"[a-z]{4,}", colored_text)) - _STOP_NOUNS
+
+    kept: list[ZoneColor] = []
+    for a in achromatic_zones:
+        az_full = f"{a.zone} {a.material} {a.color_description}".lower()
+        az_name = a.zone.lower()
+        # Must be a genuinely neutral/transparent physical surface
+        if not any(term in az_full for term in _TRUE_ACHROMATIC_SURFACES):
+            continue
+        # Never lock human mouth/lips/hands/skin as grey/white
+        if any(bad in az_name for bad in ("mouth", "lip", "hand", "face", "skin", "boiler", "smokestack", "chimney", "nose", "cowcatcher")):
+            continue
+        # If the specific sub-part noun in `a.zone` (other than generic subject prefix) was explicitly colored in `zones`, drop the neutral lock
+        part_nouns = [
+            w for w in re.findall(r"[a-z]{4,}", az_name)
+            if w not in _STOP_NOUNS and w not in ("locomotive", "train", "vehicle", "car", "automobile", "woman", "man", "person", "child", "building", "house")
+        ]
+        if part_nouns and all(pn in colored_words for pn in part_nouns) and not any(g in az_name for g in ("glass", "window", "windshield", "eye", "sclera", "smoke", "steam", "snow", "tire")):
+            continue
+        kept.append(a)
+    return kept
+
+
+def has_albedo_shift_keywords(text: str) -> bool:
+    """Return True if a custom zone description explicitly requests a darker or brighter lightness/albedo."""
+    return bool(_ALBEDO_SHIFT_TRIGGER_RE.search(text or ""))
+
+
 def compile_edit_instruction(
     spec: SceneSpec,
     variant_index: int = 0,
     backend: str = "flux3",
     critic_feedback: str = "",
+    modified_zone_indices: set[int] | None = None,
 ) -> tuple[str, str, str]:
-    """Compile model-tailored editing instruction for FLUX.3 (or Fibo 2.0 without 'keep unchanged' triggers)."""
-    zones, variant_name, variant_slug = _zones_for_variant(spec, variant_index)
+    """Compile model-tailored editing instruction, giving absolute priority to user-modified zones without material contradictions."""
+    mod_idx = modified_zone_indices or set()
+    if mod_idx and variant_index == 0:
+        # User explicitly edited zones: do NOT let old variant hero_overrides overwrite their edits!
+        zones = list(spec.zones)
+        variant_name = "Custom Zone Palette"
+        variant_slug = "custom_zones"
+    else:
+        zones, variant_name, variant_slug = _zones_for_variant(spec, variant_index)
 
-    zone_clauses = [
-        f"{z.zone} ({z.location}) in {z.color_description} ({z.material})"
-        for z in zones
-    ]
-    neutral_clauses = [
-        f"{a.zone} ({a.location}) as {a.color_description}"
-        for a in spec.achromatic_zones
-    ]
+    override_clauses: list[str] = []
+    zone_clauses: list[str] = []
+    modified_keywords: set[str] = set()
+
+    for idx, z in enumerate(zones):
+        is_mod = idx in mod_idx
+        if is_mod:
+            # Omit old VLM `z.material` (e.g. "fair skin...") so it NEVER contradicts the user's custom description!
+            clause = f"{z.zone} ({z.location}) MUST be rendered as {z.color_description}"
+            override_clauses.append(clause)
+            zone_clauses.append(f"{z.zone} ({z.location}) in {z.color_description}")
+            for w in re.findall(r"[a-z]{3,}", z.zone.lower()):
+                modified_keywords.add(w)
+            if any(k in z.zone.lower() for k in ("face", "skin", "woman", "man", "person", "child", "hand", "head")):
+                modified_keywords.update({"mouth", "lips", "hand", "hands", "face", "skin", "neck"})
+        else:
+            clean_mat = z.material
+            if modified_keywords and any(w in z.zone.lower() for w in modified_keywords):
+                clean_mat = _CONFLICTING_TONE_WORDS_RE.sub("", clean_mat).strip(" ,;-")
+            mat_part = f" ({clean_mat})" if clean_mat else ""
+            zone_clauses.append(f"{z.zone} ({z.location}) in {z.color_description}{mat_part}")
+
+    # Sanitize & filter out any achromatic_zones that conflict with colored zones or user-modified subject zones
+    clean_achromatic = sanitize_achromatic_zones(zones, spec.achromatic_zones)
+    neutral_clauses: list[str] = []
+    for a in clean_achromatic:
+        az_low = (a.zone + " " + a.color_description).lower()
+        if modified_keywords:
+            if "sclera" not in az_low and "eye" not in a.zone.lower():
+                if any(k in a.zone.lower() for k in modified_keywords):
+                    continue
+        neutral_clauses.append(f"{a.zone} ({a.location}) as {a.color_description}")
 
     if backend == "fibo2":
-        # IMPORTANT per Fibo 2.0 specification: strictly describe the finished full-color target state ONLY;
-        # avoid negative or "keep X unchanged" phrasing which triggers re-rendering in Fibo 2.0.
         parts = [
             f"Authentic full-color {spec.era_and_setting} captured in {spec.lighting_and_weather} based on <image_1>.",
-            "Every foreground, midground, and background area exhibits realistic muted natural daylight color and authentic surface texture: "
+            "Full scene colors and surface textures: "
             + "; ".join(zone_clauses)
             + ".",
         ]
+        if override_clauses:
+            parts.append(
+                "Strict spatial color isolation: "
+                + "; ".join(override_clauses)
+                + ", keeping all other background buildings, doors, walls, ground, and borders strictly in their own natural colors with zero color cast or spill."
+            )
         if neutral_clauses:
             parts.append("Neutral and transparent surfaces show realistic natural tones: " + "; ".join(neutral_clauses) + ".")
         if critic_feedback:
@@ -406,20 +526,26 @@ def compile_edit_instruction(
 
     # FLUX.3 Image Klein edit instruction (fed to flux-3-image-klein-pup or directly)
     parts = [
-        f"Convert the entire monochrome photograph into an authentic full-color {spec.era_and_setting} in {spec.lighting_and_weather}, "
-        "colorizing every single foreground, midground, and distant background element completely with natural muted film colors and realistic surface weathering, leaving zero sepia or uncolored grey regions:",
-        "; ".join(zone_clauses) + ".",
+        f"Convert the monochrome photograph into an authentic full-color {spec.era_and_setting} in {spec.lighting_and_weather}, "
+        "colorizing every foreground, midground, and distant background element completely:",
     ]
+    if override_clauses:
+        parts.append(
+            "MANDATORY SPATIALLY ISOLATED COLOR & ALBEDO OVERRIDES (apply strictly within each specified object's exact boundaries with zero color spill onto background buildings, walls, doors, or borders, adjusting surface pigment/melanin darkness authentically while preserving exact geometry and wrinkles): "
+            + "; ".join(override_clauses)
+            + "."
+        )
+    parts.append("; ".join(zone_clauses) + ".")
     if neutral_clauses:
         parts.append(
-            "Render neutral and transparent elements cleanly without color spill from adjacent paint: "
+            "Render neutral and transparent elements cleanly without color spill: "
             + "; ".join(neutral_clauses)
             + "."
         )
     if critic_feedback:
         parts.append(critic_feedback)
     parts.append(
-        "Keep every person's exact facial features, expression, headwear, clothing folds, vehicle geometry, and background structure strictly unchanged."
+        "Keep every person's exact facial geometry, wrinkles, expression, headwear, clothing folds, and background structure strictly unchanged."
     )
     return " ".join(parts), variant_name, variant_slug
 
@@ -460,3 +586,161 @@ def upsample_prompt_flux3_pup(
     # Collapse any accidental multi-line breaks into a single continuous prose block as required by BFL
     clean_caption = " ".join(caption.split())
     return clean_caption, stats
+
+
+VLM_ZONE_REFINE_SYSTEM_PROMPT = (
+    "You are a master film colorist and prompt translator for an OKLab luminance-locked photograph colorization engine. "
+    "CRITICAL RULE 1 (100% OBEY USER INTENT): The user's zone edits or style directive are an ABSOLUTE COLOR COMMAND. "
+    "Whether the user asks for realistic historical colors, dark skin tones, bold saturated paint, or wild creative/neon/cyberpunk colors, "
+    "you MUST faithfully fulfill and enrich their requested colors — NEVER revert or tone them down to muted/gray/historical defaults! "
+    "CRITICAL RULE 2 (IGNORE B&W GRAYNESS): The attached photo is a black-and-white source shown ONLY for surface context. "
+    "NEVER describe surfaces as gray, pale gray-white, or desaturated unless the user explicitly asked for gray. "
+    "CRITICAL RULE 3 (SURFACE & LIGHT ONLY): Because 3D geometry is locked to the original photo, express futuristic/abstract terms "
+    "(like '2037 cyberpunk', 'party pool') purely through vivid SURFACE COLORS, PIGMENTS, FINISHES, and COLORED LIGHT REFLECTIONS "
+    "on the existing physical objects. Output ONLY valid JSON."
+)
+
+
+def refine_zones_vlm(
+    image_path: Path,
+    scene_spec_dict: dict[str, Any],
+    modified_indices: list[int],
+    work_dir: Path,
+    directive: str = "",
+) -> dict[str, Any]:
+    """Use Qwen3-VL-4B to translate rough/shorthand user zone edits or a style directive into precision colorist English."""
+    vlm_model = ensure_model("qwen3vl_4b")
+    vlm_mmproj = ensure_model("qwen3vl_4b_mmproj")
+
+    zones_raw = list(scene_spec_dict.get("zones", []))
+    if not zones_raw:
+        return scene_spec_dict
+
+    directive_clean = (directive or "").strip()
+    target_set = set(i for i in modified_indices if 0 <= i < len(zones_raw))
+    refine_all = bool(directive_clean) or len(target_set) == 0
+
+    lines: list[str] = []
+    for i, z in enumerate(zones_raw):
+        if i in target_set:
+            lines.append(
+                f"{i}: [USER_EDIT_TO_TRANSLATE] surface={z.get('zone')!r} ({z.get('location')}, material={z.get('material')}) "
+                f"=> USER_WANTS: {z.get('color_description')!r}"
+            )
+        else:
+            lines.append(
+                f"{i}: [UNCHANGED_CONTEXT] surface={z.get('zone')!r} ({z.get('location')}, material={z.get('material')}) "
+                f"=> current: {z.get('color_description')!r}"
+            )
+
+    if directive_clean:
+        scope_rule = (
+            f"USER GLOBAL/TARGETED DIRECTIVE: {directive_clean!r}\n"
+            "- If this directive describes an overall look/palette/mood (e.g. 'Cyberpunk Neon', 'Golden Sunset', 'Kodachrome Autumn'), "
+            "rewrite `lighting_and_weather` AND every relevant zone in `updates` with vivid, cohesive colors matching that directive.\n"
+            "- If this directive targets specific objects only (e.g. 'Auto dunkelblau, Mantel rot'), update ONLY those matching zone indices."
+        )
+    else:
+        scope_rule = (
+            f"Translate and enrich ONLY the zones marked [USER_EDIT_TO_TRANSLATE] (indices {sorted(target_set)}).\n"
+            "- Every single `USER_WANTS` phrase MUST be honored with full color intensity! Never replace a user's colorful/neon/bold request with muted gray or overcast daylight.\n"
+            "- Also update `lighting_and_weather` if the edited zones imply a new lighting atmosphere (such as neon night/twilight, sunset, or dramatic colored light); otherwise keep `lighting_and_weather` consistent."
+        )
+
+    user_prompt = f"""Previous lighting_and_weather: {scene_spec_dict.get('lighting_and_weather', 'natural daylight')!r}
+
+Photograph zones:
+{chr(10).join(lines)}
+
+Instruction:
+{scope_rule}
+
+Requirements for each `color_description` in `updates`:
+1. 10 to 22 words of concrete, vivid ENGLISH hues, pigments, material sheen, and colored light reflections on that physical surface.
+2. Strip out future year numbers ('2026', '2037') and sci-fi buzzwords ('cyberpunk', 'holographic', 'dudes') completely — replace them with pure physical paint, sheen, and colored light casts:
+   - 'neon modernist 2026 style party pool' on river water -> 'luminous electric cyan and turquoise water shimmering with vivid hot-magenta and violet neon surface reflections'
+   - 'super modern colored paveway 2026 cyberpunk' on walkway -> 'sleek wet slate pavement glowing with vibrant electric magenta, cyan, and ultraviolet neon light reflections'
+   - '2037 cyberpunk dudes' on pedestrian -> 'dark tailored coat rim-lit by intense electric cyan and neon magenta street-glow with warm skin highlights'
+   - 'neon cyberpunk 2037 vintage car' on automobile -> 'glossy midnight-indigo enamel body panels reflecting vivid electric magenta and cyan neon street-glow'
+   - 'neon cyberpunk 2037 buildings' on building -> 'limestone and brick facade illuminated by saturated electric cyan, violet, and hot-magenta neon architectural glow'
+   - '2037 cyberpunk sky' on sky -> 'deep electric indigo-violet twilight sky suffused with luminous neon magenta and cyan horizon haze'
+   - 'afro american' on face/hands -> 'rich deep dark ebony-espresso brown African-American skin complexion with warm mahogany undertones'
+3. NEVER output dull grey/monochrome descriptions for a user-edited zone unless the user explicitly asked for grey/black/white.
+4. Do not invent new 3D geometry or props.
+
+Output strictly valid JSON:
+{{
+  "lighting_and_weather": "updated English lighting and atmosphere matching the colors",
+  "updates": [
+    {{"index": 0, "color_description": "vivid English surface color and light reflection description"}}
+  ]
+}}
+/no_think"""
+
+    num_targets = len(zones_raw) if refine_all else max(1, len(target_set))
+    tok_budget = min(1400, max(380, 140 + num_targets * 75))
+
+    raw_out, _ = run_llama_mtmd(
+        model_path=vlm_model,
+        mmproj_path=vlm_mmproj,
+        image_path=image_path,
+        user_prompt=user_prompt,
+        work_dir=work_dir,
+        system_prompt=VLM_ZONE_REFINE_SYSTEM_PROMPT,
+        max_tokens=tok_budget,
+        temp=0.2,
+        ctx_size=4096,
+    )
+    try:
+        parsed = _extract_json_object(raw_out)
+    except Exception:
+        raw_out, _ = run_llama_mtmd(
+            model_path=vlm_model,
+            mmproj_path=vlm_mmproj,
+            image_path=image_path,
+            user_prompt=user_prompt,
+            work_dir=work_dir,
+            system_prompt=VLM_ZONE_REFINE_SYSTEM_PROMPT,
+            max_tokens=tok_budget,
+            temp=0.1,
+            ctx_size=4096,
+        )
+        parsed = _extract_json_object(raw_out)
+
+    out_spec = json.loads(json.dumps(scene_spec_dict))
+    new_lighting = str(parsed.get("lighting_and_weather") or "").strip()
+    if new_lighting:
+        out_spec["lighting_and_weather"] = new_lighting
+
+    allowed_indices = set(range(len(zones_raw))) if refine_all else target_set
+    updated_by_name: dict[str, str] = {}
+
+    for upd in parsed.get("updates", []):
+        try:
+            idx = int(upd.get("index", -1))
+        except (TypeError, ValueError):
+            continue
+        desc = str(upd.get("color_description") or "").strip()
+        if idx in allowed_indices and desc:
+            out_spec["zones"][idx]["color_description"] = desc
+            updated_by_name[str(out_spec["zones"][idx].get("zone", "")).lower()] = desc
+
+    # If colored/neon/twilight lighting is introduced, drop artificial 'shadow' neutral locks
+    # so building/street shadows can carry natural ambient bounce hues instead of forced dead grey.
+    combined_color_text = " ".join([out_spec.get("lighting_and_weather", ""), *updated_by_name.values()])
+    if re.search(r"\b(neon|cyberpunk|sunset|golden hour|twilight|magenta|cyan|violet)\b", combined_color_text, re.IGNORECASE):
+        out_spec["achromatic_zones"] = [
+            az
+            for az in out_spec.get("achromatic_zones", [])
+            if "shadow" not in str(az.get("zone", "")).lower()
+        ]
+
+    # Keep primary variant hero_overrides aligned if a refined zone matches
+    variants = out_spec.get("variants") or []
+    if variants and updated_by_name:
+        for ho in variants[0].get("hero_overrides", []):
+            hname = str(ho.get("zone", "")).lower()
+            if hname in updated_by_name:
+                ho["color_description"] = updated_by_name[hname]
+
+    return out_spec

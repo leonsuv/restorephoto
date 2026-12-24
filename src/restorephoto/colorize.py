@@ -130,6 +130,7 @@ def run_stage3_colorize(
     flux3_quant: str = "q6",
     seed: int = 42,
     tag: str = "pass0",
+    force_refresh: bool = False,
     cancel_event: threading.Event | None = None,
     on_step_progress: Callable[[int, int, str], None] | None = None,
 ) -> tuple[np.ndarray, Path, dict[str, float]]:
@@ -174,7 +175,12 @@ def run_stage3_colorize(
     else:
         raise ValueError(f"Unsupported backend: {backend}")
 
-    if dgl_path.is_file() and raw_dit_out.is_file() and dgl_path.read_text(encoding="utf-8") == dgl_src:
+    if (
+        not force_refresh
+        and dgl_path.is_file()
+        and raw_dit_out.is_file()
+        and dgl_path.read_text(encoding="utf-8") == dgl_src
+    ):
         if on_step_progress is not None:
             on_step_progress(total_steps, total_steps, "Stage-Cache geladen")
         stats = {

@@ -29,28 +29,21 @@ const SPLASH_HTML: &str = r#"<!doctype html>
 <style>
   html, body {
     margin: 0; width: 100%; height: 100%;
-    background: #0a0c10; color: #f1f3f7;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #09090a; color: #f4f4f5;
+    font-family: "Inter", "Segoe UI", system-ui, sans-serif;
     display: flex; align-items: center; justify-content: center;
     user-select: none;
   }
-  .box { text-align: center; max-width: 420px; padding: 28px; }
-  .logo {
-    width: 52px; height: 52px; margin: 0 auto 16px; border-radius: 14px;
-    background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
-    box-shadow: 0 6px 24px rgba(37,99,235,0.4);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 24px; font-weight: 700;
-  }
-  .title { font-size: 17px; font-weight: 650; margin-bottom: 6px; }
-  .sub { font-size: 13px; color: #9ca4b4; line-height: 1.5; }
+  .box { text-align: center; max-width: 360px; padding: 24px; }
+  .title { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #f4f4f5; }
+  .sub { font-size: 11.5px; color: #686870; margin-top: 6px; font-family: Consolas, monospace; }
   .bar {
-    margin-top: 18px; width: 220px; height: 4px; border-radius: 4px;
-    background: rgba(255,255,255,0.1); overflow: hidden; margin-left: auto; margin-right: auto;
+    margin-top: 16px; width: 160px; height: 2px;
+    background: #1e1e22; overflow: hidden; margin-left: auto; margin-right: auto;
   }
   .fill {
-    width: 45%; height: 100%; background: #3b82f6;
-    animation: slide 1.1s infinite ease-in-out;
+    width: 40%; height: 100%; background: #f4f4f5;
+    animation: slide 1.0s infinite ease-in-out;
   }
   @keyframes slide {
     0% { transform: translateX(-100%); }
@@ -60,9 +53,8 @@ const SPLASH_HTML: &str = r#"<!doctype html>
 </head>
 <body>
   <div class="box">
-    <div class="logo">✦</div>
-    <div class="title">RestorePhoto Studio</div>
-    <div class="sub" id="msg">Starte lokale Restaurierungs- &amp; OKLab-Engine …</div>
+    <div class="title">RestorePhoto</div>
+    <div class="sub" id="msg">Initialisiere lokale Engine …</div>
     <div class="bar"><div class="fill"></div></div>
   </div>
 </body>
@@ -84,14 +76,16 @@ fn resolve_project_root() -> PathBuf {
     }
 
     if let Ok(exe) = env::current_exe() {
-        // Inside macOS RestorePhoto.app/Contents/MacOS/restorephoto-studio:
-        // check Resources/project_root.txt if packaged, or walk up parents in dev builds
-        if let Some(macos_dir) = exe.parent() {
-            let marker = macos_dir.join("../Resources/project_root.txt");
-            if let Ok(txt) = std::fs::read_to_string(&marker) {
-                let candidate = PathBuf::from(txt.trim());
-                if candidate.is_dir() {
-                    return candidate;
+        // Inside packaged Windows dist/RestorePhoto/ or macOS RestorePhoto.app/Contents/MacOS/:
+        // check local project_root.txt or ../Resources/project_root.txt, or walk up parents in dev builds
+        if let Some(exe_dir) = exe.parent() {
+            for rel in ["project_root.txt", "../Resources/project_root.txt"] {
+                let marker = exe_dir.join(rel);
+                if let Ok(txt) = std::fs::read_to_string(&marker) {
+                    let candidate = PathBuf::from(txt.trim());
+                    if candidate.is_dir() {
+                        return candidate;
+                    }
                 }
             }
         }
