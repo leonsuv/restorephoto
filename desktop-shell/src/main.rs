@@ -249,6 +249,7 @@ fn spawn_python_backend(root: &Path, port: u16) -> Result<Child, String> {
         ])
         .env("PATH", augmented_path_env())
         .env("PYTHONUNBUFFERED", "1")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

@@ -25,14 +25,19 @@ STAGE_BIN="$ROOT/dist/_macos_bin_stage"
 mkdir -p "$STAGE_BIN"
 
 # 3a. Static Metal sd-cli (no external Homebrew dylibs)
+if [[ -x "$STAGE_BIN/sd-cli" ]] && otool -L "$STAGE_BIN/sd-cli" | grep -qE "/opt/homebrew|/usr/local"; then
+  rm -f "$STAGE_BIN/sd-cli"
+fi
 if [[ ! -x "$STAGE_BIN/sd-cli" ]]; then
   rm -rf "$ROOT/.build_tmp/sdcpp_static"
-  git clone --depth 1 --recurse-submodules --shallow-submodules https://github.com/leejet/stable-diffusion.cpp.git "$ROOT/.build_tmp/sdcpp_static"
+  git clone --depth 1 https://github.com/leejet/stable-diffusion.cpp.git "$ROOT/.build_tmp/sdcpp_static"
+  git -C "$ROOT/.build_tmp/sdcpp_static" submodule update --init --depth 1 ggml
   cmake -S "$ROOT/.build_tmp/sdcpp_static" -B "$ROOT/.build_tmp/sdcpp_static/build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DBUILD_SHARED_LIBS=OFF \
     -DSD_METAL=ON \
+    -DSD_OPENSSL=OFF \
     -DSD_WEBP=OFF \
     -DSD_WEBM=OFF
   cmake --build "$ROOT/.build_tmp/sdcpp_static/build" --config Release --target sd-cli -j8
@@ -42,6 +47,9 @@ if [[ ! -x "$STAGE_BIN/sd-cli" ]]; then
 fi
 
 # 3b. Static Metal llama-mtmd-cli (with embedded Metal shader library -> zero external .metal/.dylib files needed!)
+if [[ -x "$STAGE_BIN/llama-mtmd-cli" ]] && otool -L "$STAGE_BIN/llama-mtmd-cli" | grep -qE "/opt/homebrew|/usr/local"; then
+  rm -f "$STAGE_BIN/llama-mtmd-cli"
+fi
 if [[ ! -x "$STAGE_BIN/llama-mtmd-cli" ]]; then
   rm -rf "$ROOT/.build_tmp/llamacpp_static"
   git clone --depth 1 https://github.com/ggml-org/llama.cpp.git "$ROOT/.build_tmp/llamacpp_static"
@@ -51,6 +59,7 @@ if [[ ! -x "$STAGE_BIN/llama-mtmd-cli" ]]; then
     -DBUILD_SHARED_LIBS=OFF \
     -DGGML_METAL=ON \
     -DGGML_METAL_EMBED_LIBRARY=ON \
+    -DLLAMA_OPENSSL=OFF \
     -DLLAMA_CURL=OFF
   cmake --build "$ROOT/.build_tmp/llamacpp_static/build" --config Release --target llama-mtmd-cli -j8
   cp "$ROOT/.build_tmp/llamacpp_static/build/bin/llama-mtmd-cli" "$STAGE_BIN/llama-mtmd-cli"
