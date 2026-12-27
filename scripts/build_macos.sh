@@ -27,11 +27,13 @@ if [[ -f "$ROOT/desktop-shell/icons/RestorePhoto.icns" ]]; then
   cp "$ROOT/desktop-shell/icons/RestorePhoto.icns" "$APP_DIR/Contents/Resources/RestorePhoto.icns"
 fi
 
-# Store workspace root pointer so RestorePhoto.app can be moved to /Applications or Desktop
-# and still immediately find the uv venv, compiled sd-cli, and 19 GB model directory without duplication.
+VERSION="$(python3 -c 'import tomllib, pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])' 2>/dev/null || echo "0.3.0")"
+
+# Store workspace root pointer for local dev app bundle (NOTE: for distributable GitHub Release .dmg,
+# use `bash scripts/package_macos_dmg.sh` which bundles Contents/Resources/engine WITHOUT project_root.txt!)
 printf "%s\n" "$ROOT" > "$APP_DIR/Contents/Resources/project_root.txt"
 
-cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
+cat > "$APP_DIR/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -43,9 +45,9 @@ cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
   <key>CFBundleIdentifier</key>
   <string>dev.restorephoto.studio</string>
   <key>CFBundleVersion</key>
-  <string>0.2.0</string>
+  <string>${VERSION}</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.2.0</string>
+  <string>${VERSION}</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleExecutable</key>

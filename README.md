@@ -134,4 +134,4 @@ uv run pytest -v
   - `downloader.py` & `server.py` — Resumable HuggingFace-Model-Downloader + lokaler FastAPI/SSE-Studio-Server mit persistenten Fassungs-Sammlungen (`collections.json`).
 - `desktop-ui/` — React + TypeScript Pro-Darkroom-Frontend (`dist/` vorkompiliert eingecheckt).
 - `desktop-shell/` — Native plattformübergreifende Rust-Desktop-Shell (`wry`/`tao`/`muda`: WebKit `.app` unter macOS, Edge WebView2 `.exe` unter Windows).
-- `scripts/` — `setup_windows.ps1`, `build_windows.ps1`, `setup_macos.sh`, `build_macos.sh`, `generate_icons.py`.
+- `scripts/` — `setup_windows.ps1`, `build_windows.ps1`, `setup_macos.sh`, `build_macos.sh`, `package_macos_dmg.sh`, `generate_icons.py`.
