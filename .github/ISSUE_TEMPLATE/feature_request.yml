@@ -1,0 +1,17 @@
+name: Feature Request
+description: Suggest an improvement to the colorization engine, darkroom UI, or localization
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: What workflow or capability would you like to add or improve?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Example photos, color math references, or UI mockups (optional).

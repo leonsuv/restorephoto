@@ -92,7 +92,7 @@ if [[ -f "$ROOT/desktop-shell/icons/RestorePhoto.icns" ]]; then
 fi
 
 # Bundle portable engine source + prebuilt UI + static Metal C++ binaries (NO project_root.txt!)
-cp "$ROOT/pyproject.toml" "$ROOT/README.md" "$ENGINE_DIR/"
+cp "$ROOT/pyproject.toml" "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.md" "$ENGINE_DIR/"
 cp -R "$ROOT/src/restorephoto" "$ENGINE_DIR/src/restorephoto"
 find "$ENGINE_DIR/src" -name "__pycache__" -o -name "*.pyc" | xargs rm -rf || true
 cp -R "$ROOT/desktop-ui/dist" "$ENGINE_DIR/desktop-ui/dist"

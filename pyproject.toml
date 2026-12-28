@@ -1,8 +1,32 @@
 [project]
 name = "restorephoto"
 version = "0.3.1"
-description = "Local historical photo restoration & OKLab colorization suite for Windows NVIDIA CUDA & macOS Apple Silicon (stable-diffusion.cpp + llama.cpp)"
+description = "Free, 100% offline AI photo restoration & OKLab L*-locked B&W photo colorization workstation for macOS (Apple Silicon Metal) & Windows 11 (NVIDIA CUDA)"
 readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "leonsuv" }]
+keywords = [
+    "photo-restoration",
+    "image-colorization",
+    "photo-colorization",
+    "old-photo-restoration",
+    "oklab",
+    "flux",
+    "stable-diffusion-cpp",
+    "llama-cpp",
+    "apple-silicon",
+    "cuda",
+    "metal",
+    "offline-ai",
+]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Graphics",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "numpy>=2.0.0",
@@ -28,6 +52,12 @@ dev = [
 [project.scripts]
 restore = "restorephoto.cli:app"
 restore-ui = "restorephoto.server:main"
+
+[project.urls]
+Homepage = "https://github.com/leonsuv/restorephoto"
+Repository = "https://github.com/leonsuv/restorephoto"
+Releases = "https://github.com/leonsuv/restorephoto/releases"
+Issues = "https://github.com/leonsuv/restorephoto/issues"
 
 [build-system]
 requires = ["hatchling"]

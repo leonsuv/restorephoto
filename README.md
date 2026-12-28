@@ -1,8 +1,8 @@
-<h1 align="center">RestorePhoto Studio</h1>
+<h1 align="center">RestorePhoto Studio — Local AI Photo Restoration &amp; Colorization</h1>
 
 <p align="center">
-  <strong>Local, 100% offline historical photo restoration &amp; OKLab luminance-locked colorization workstation for macOS (Apple Silicon Metal) &amp; Windows 11 (NVIDIA CUDA).</strong><br>
-  Pro Darkroom UI · Non-Destructive Multi-Take Collections · 400% Synchronized Split Loupe · AI Zone Colorist Helper · Self-Calibrating Live ETA · Deterministic 2× Upscaling · 25 Languages.
+  <strong>Free, open-source, 100% offline historical photo restoration &amp; OKLab luminance-locked B&amp;W photo colorization workstation for macOS (Apple Silicon Metal) &amp; Windows 11 (NVIDIA CUDA).</strong><br>
+  Zero-hallucination alternative to DDColor, DeOldify &amp; cloud photo restorers — powered locally by FLUX.3 Image Klein, Fibo 2.0 Turbo &amp; Qwen3-VL with Pro Darkroom UI, Multi-Take Collections, 400% Split Loupe, AI Zone Colorist &amp; 25 Languages.
 </p>
 
 <p align="center">
@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/Platforms-Windows%2011%20CUDA%20%7C%20macOS%20Metal-lightgrey" alt="Windows 11 CUDA | macOS Metal">
   <img src="https://img.shields.io/badge/Languages-25-purple" alt="25 Languages">
   <img src="https://img.shields.io/badge/Privacy-100%25%20Local%20%2F%20Offline-2dd4bf" alt="100% Local Offline">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License"></a>
 </p>
 
 <p align="center">
@@ -18,7 +19,9 @@
   <a href="#benchmarks-apple-m4-air-vs-nvidia-rtx-3060-ti">Benchmarks</a> ·
   <a href="#install--quick-start">Install &amp; Quick Start</a> ·
   <a href="#cli--batch-usage">CLI &amp; Batch</a> ·
-  <a href="#architecture">Architecture</a>
+  <a href="#architecture">Architecture</a> ·
+  <a href="#contributing">Contributing</a> ·
+  <a href="#license--legal-notices">License &amp; Legal</a>
 </p>
 
 ![RestorePhoto Studio — Pro Darkroom Split Workstation](docs/screenshots/01_studio_darkroom_split.jpg)
@@ -167,3 +170,16 @@ uv run pytest -v
 - `desktop-ui/` — React + TypeScript Pro Darkroom Studio frontend with 25-language localization (`src/lib/i18n.ts` + `src/lib/locales.json`, pre-compiled `dist/` tracked in Git).
 - `desktop-shell/` — Native cross-platform Rust desktop shell (`tao` + `wry` + `muda`: WebKit `.app` on macOS, Edge WebView2 `.exe` on Windows).
 - `scripts/` — `setup_windows.ps1`, `build_windows.ps1`, `setup_macos.sh`, `build_macos.sh`, `package_macos_dmg.sh`, `generate_icons.py`.
+
+---
+
+## Contributing
+
+Contributions, bug reports, benchmarks on additional GPUs/Apple Silicon chips, and translation refinements are welcome! See **[CONTRIBUTING.md](CONTRIBUTING.md)**, **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)**, and **[SECURITY.md](SECURITY.md)**.
+
+---
+
+## License &amp; Legal Notices
+
+- **Source Code:** **[MIT License](LICENSE)** (`Copyright (c) 2026 leonsuv`).
+- **Third-Party Libraries &amp; Model Weights:** No AI model weights (`.gguf`, `.safetensors`, `.pth`) are distributed in this repository or its release binaries; weights are downloaded directly from Hugging Face by the user at runtime and remain subject to their respective upstream model licenses (`FLUX.3 Image Klein`, `Qwen3-VL-4B`, `Fibo 2.0`, `RealESRGAN`). See **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** for full attribution, trademark disclaimers, and upstream model licensing details.
