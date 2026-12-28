@@ -353,9 +353,9 @@ def estimate_remaining_live_seconds(
     upscale_2x = settings.get("upscale") == "2x"
     total_variants = max(1, int(settings.get("variants", 1)))
 
-    # Detect current variant index from message prefix `[Variante 2/3]` if multi-variant
+    # Detect current variant index from message prefix `[Variant 2/3]` if multi-variant
     cur_var_idx = 1
-    m_var = re.search(r"\[Variante\s+(\d+)/(\d+)\]", message)
+    m_var = re.search(r"\[(?:Variant|Variante)\s+(\d+)/(\d+)\]", message, re.IGNORECASE)
     if m_var:
         cur_var_idx = min(int(m_var.group(1)), total_variants)
     rem_full_variants = max(0, total_variants - cur_var_idx)
@@ -377,13 +377,13 @@ def estimate_remaining_live_seconds(
         cur_rem = max(1.0, t_pup - stage_elapsed) + t_dit + t_fuse + t_critic + t_sr
     elif stage_code == "stage3_dit":
         # Check if sd-cli already emitted live step rate: `Step 7/16 (0.91s/it)` or `(1.12it/s)`
-        m_step = re.search(r"Step\s+(\d+)/(\d+)\s*\(([0-9.]+)(s/it|it/s)\)", message)
+        m_step = re.search(r"(?:step|Step)\s+(\d+)/(\d+)\s*\(([0-9.]+)(s/it|it/s)\)", message)
         if m_step:
             cur_s, tot_s = int(m_step.group(1)), int(m_step.group(2))
             val, unit = float(m_step.group(3)), m_step.group(4)
             sec_per_step = val if unit == "s/it" else (1.0 / max(val, 1e-3))
             dit_rem = max(0.4, (tot_s - cur_s) * sec_per_step + 0.7)
-        elif "VAE-Decode" in message:
+        elif "VAE" in message:
             dit_rem = 0.6
         else:
             dit_rem = max(1.2, t_dit - stage_elapsed)

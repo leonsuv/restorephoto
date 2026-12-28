@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
   Dices,
   FolderOpen,
+  Globe,
   Loader2,
   Plus,
   RefreshCw,
@@ -15,6 +16,16 @@ import {
 import { api, getApiBase, resolveMediaUrl } from "./api";
 import { ModelManagerModal } from "./components/ModelManagerModal";
 import { SplitCanvas } from "./components/SplitCanvas";
+import {
+  AVAILABLE_LOCALES,
+  formatLocaleShortCode,
+  getInitialLocale,
+  I18nProvider,
+  saveLocale,
+  translate,
+  translateBackendMessage,
+  type LocaleCode,
+} from "./lib/i18n";
 import type {
   CompareSource,
   DownloadState,
@@ -144,6 +155,10 @@ const SplitApertureMark: React.FC = () => (
 );
 
 export const App: React.FC = () => {
+  const [locale, setLocaleState] = useState<LocaleCode>(() => getInitialLocale());
+  const [langMenuOpen, setLangMenuOpen] = useState<boolean>(false);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
+
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [timingProfile, setTimingProfile] = useState<StageTimingProfile | null>(
     null
@@ -178,6 +193,34 @@ export const App: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const prevLatestOutByJobRef = useRef<Record<string, string | null>>({});
+
+  const handleLocaleChange = useCallback((next: LocaleCode) => {
+    setLocaleState(next);
+    saveLocale(next);
+  }, []);
+
+  const t = useCallback(
+    (key: string, ...args: (string | number)[]) => translate(locale, key, ...args),
+    [locale]
+  );
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLangMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      window.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [langMenuOpen]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -330,7 +373,6 @@ export const App: React.FC = () => {
   }, [selectedOutput, selectedJob]);
 
   // Initialize Zone Palette cleanly from the photo's base VLM scene_spec when switching input photos
-  // (browsing V1/V2/V3 in the filmstrip never silently mutates your active Zone Palette!)
   const lastSyncedJobRef = useRef<{ id: string | null; hadSpec: boolean }>({
     id: null,
     hadSpec: false,
@@ -381,7 +423,6 @@ export const App: React.FC = () => {
 
   const hasZoneEdits = modifiedZoneIndices.size > 0 || achromaticModified;
 
-  // Auto-detect if any modified zone explicitly asks for dark/light albedo transformation (e.g. "afro american / black")
   const zoneRequestsAlbedo = useMemo(() => {
     if (!editedSpec || modifiedZoneIndices.size === 0) return false;
     for (const idx of modifiedZoneIndices) {
@@ -410,33 +451,35 @@ export const App: React.FC = () => {
       settings.backend === "flux3" &&
       Boolean(settings.use_pup) !== Boolean(base.use_pup ?? true)
     ) {
-      diffs.push(settings.use_pup ? "+9B PUP" : "Direkt-Prompt");
+      diffs.push(settings.use_pup ? "+9B PUP" : t("Direct Prompt"));
     }
     const baseCg = base.chroma_gain ?? 1.1;
     if (Math.abs(settings.chroma_gain - baseCg) >= 0.04) {
       diffs.push(`${settings.chroma_gain.toFixed(2)}×`);
     }
     if (autoSeed) {
-      diffs.push("Auto-Seed");
+      diffs.push(t("Auto-Seed"));
     } else if (settings.seed !== selectedOutput.seed_used) {
       diffs.push(`#${settings.seed}`);
     }
     if (Boolean(settings.keep_border) !== Boolean(base.keep_border)) {
-      diffs.push(settings.keep_border ? "Mit Rand" : "Ohne Rand");
+      diffs.push(settings.keep_border ? t("With Border") : t("No Border"));
     }
     if (settings.variants > 1) {
-      diffs.push(`${settings.variants}× Var`);
+      diffs.push(t("{0}× Var", settings.variants));
     }
     if (hasZoneEdits) {
       const cnt = modifiedZoneIndices.size;
       diffs.push(
         cnt > 0
-          ? `${cnt} ${cnt === 1 ? "Zone" : "Zonen"} editiert`
-          : "Neutral-Zonen angepasst"
+          ? cnt === 1
+            ? t("{0} zone edited", cnt)
+            : t("{0} zones edited", cnt)
+          : t("Neutral locks adjusted")
       );
     }
     if (effectiveAlbedoShift) {
-      diffs.push("Albedo/Tonwert frei");
+      diffs.push(t("Albedo shift enabled"));
     }
     return diffs;
   }, [
@@ -446,6 +489,7 @@ export const App: React.FC = () => {
     hasZoneEdits,
     modifiedZoneIndices.size,
     effectiveAlbedoShift,
+    t,
   ]);
 
   const duplicateExistingVersion = useMemo(() => {
@@ -465,7 +509,7 @@ export const App: React.FC = () => {
         );
       }) || null
     );
-  }, [autoSeed, selectedJobOutputs, settings]);
+  }, [autoSeed, hasZoneEdits, selectedJobOutputs, settings]);
 
   const buildRunSettings = (): JobSettings => {
     const chosenSeed = autoSeed
@@ -489,10 +533,10 @@ export const App: React.FC = () => {
       applyIncomingJobs(res.jobs);
       if (res.created.length > 0) {
         setSelectedJobId(res.created[0].id);
-        showToast(`${res.created.length} Foto(s) importiert`);
+        showToast(t("{0} photo(s) imported", res.created.length));
       }
     } catch (err) {
-      showToast((err as Error).message);
+      showToast(translateBackendMessage(t, (err as Error).message));
     }
   };
 
@@ -507,9 +551,9 @@ export const App: React.FC = () => {
       }
       setFolderInput("");
       setPathDrawerOpen(false);
-      showToast(`${res.created_ids.length} Foto(s) geladen`);
+      showToast(t("{0} photo(s) loaded", res.created_ids.length));
     } catch (err) {
-      showToast((err as Error).message);
+      showToast(translateBackendMessage(t, (err as Error).message));
     }
   };
 
@@ -520,7 +564,6 @@ export const App: React.FC = () => {
     }
     const runCfg = buildRunSettings();
     try {
-      // Single unified Develop flow: if the user edited any zones for this photo, develop using editedSpec!
       if (
         selectedJob &&
         jobIds &&
@@ -541,7 +584,7 @@ export const App: React.FC = () => {
       if (e.code === "MODELS_MISSING" || e.code === "RUNTIMES_MISSING") {
         setModelModalOpen(true);
       }
-      showToast(e.message);
+      showToast(translateBackendMessage(t, e.message));
     }
   };
 
@@ -556,11 +599,14 @@ export const App: React.FC = () => {
         setEditedSpec(JSON.parse(JSON.stringify(res.job.scene_spec)));
         setZonesOpen(true);
         showToast(
-          `${res.job.scene_spec.zones.length} Bildzonen frisch vom S/W-Foto erkannt`
+          t(
+            "{0} image zones freshly detected from B&W photo",
+            res.job.scene_spec.zones.length
+          )
         );
       }
     } catch (err) {
-      showToast((err as Error).message);
+      showToast(translateBackendMessage(t, (err as Error).message));
     } finally {
       setRescanningJobId(null);
     }
@@ -588,13 +634,13 @@ export const App: React.FC = () => {
       }
       showToast(
         dir
-          ? "KI-Stil auf Bildzonen übertragen"
+          ? t("AI style applied to image zones")
           : indices.length === 1
-          ? "Zonen-Beschreibung mit KI verfeinert"
-          : `${indices.length} Zonen-Edits mit KI verfeinert`
+          ? t("Zone description refined with AI")
+          : t("{0} zone edits refined with AI", indices.length)
       );
     } catch (err) {
-      showToast((err as Error).message);
+      showToast(translateBackendMessage(t, (err as Error).message));
     } finally {
       setRefiningZones(false);
     }
@@ -606,7 +652,7 @@ export const App: React.FC = () => {
       const res = await api.deleteOutputVersion(selectedJob.id, outputId);
       applyIncomingJobs(res.jobs);
     } catch (err) {
-      showToast((err as Error).message);
+      showToast(translateBackendMessage(t, (err as Error).message));
     }
   };
 
@@ -631,7 +677,7 @@ export const App: React.FC = () => {
       setEditedSpec(JSON.parse(JSON.stringify(out.scene_spec)));
     }
     setAutoSeed(false);
-    showToast(`Parameter & Zonen von V${out.version_num} geladen`);
+    showToast(t("Loaded parameters & zones from V{0}", out.version_num));
   };
 
   const handleExport = async () => {
@@ -643,9 +689,9 @@ export const App: React.FC = () => {
         previewRes,
         true
       );
-      showToast(`Exportiert: ${res.exported_path}`);
+      showToast(t("Exported: {0}", res.exported_path));
     } catch (err) {
-      showToast((err as Error).message);
+      showToast(translateBackendMessage(t, (err as Error).message));
     }
   };
 
@@ -701,1127 +747,1234 @@ export const App: React.FC = () => {
   const nextVerNum =
     selectedJob?.next_version_num || selectedJobOutputs.length + 1;
 
+  const isMacHost = useMemo(() => {
+    if (system?.os_name) return system.os_name.toLowerCase().includes("macos");
+    return typeof navigator !== "undefined" && /mac/i.test(navigator.platform || "");
+  }, [system?.os_name]);
+
+  const shortLocale = formatLocaleShortCode(locale);
+
   return (
-    <div className="app-shell">
-      {/* Slim 40px Precision Workstation Toolbar */}
-      <header className="toolbar">
-        <div className="toolbar-left">
-          <div className="brand-mark">
-            <SplitApertureMark />
-            <span>RestorePhoto</span>
-          </div>
-          {system && (
-            <>
-              <div className="brand-divider" />
-              <span className="hw-readout">
-                {system.gpu_name.replace("NVIDIA GeForce ", "")} ·{" "}
-                {system.gpu_backend}
-              </span>
-            </>
-          )}
-        </div>
-
-        <div className="toolbar-center">
-          <div className="seg-track">
-            <button
-              className={`seg-item ${viewMode === "split" ? "active" : ""}`}
-              disabled={!selectedOutput}
-              onClick={() => setViewMode("split")}
-            >
-              <span>Split</span>
-              <span className="kbd-hint">1</span>
-            </button>
-            <button
-              className={`seg-item ${viewMode === "side" ? "active" : ""}`}
-              disabled={!selectedOutput}
-              onClick={() => setViewMode("side")}
-            >
-              <span>2-Up</span>
-              <span className="kbd-hint">2</span>
-            </button>
-            <button
-              className={`seg-item ${viewMode === "after" ? "active" : ""}`}
-              onClick={() => setViewMode("after")}
-            >
-              <span>{selectedOutput ? "Ergebnis" : "Quelle"}</span>
-              <span className="kbd-hint">3</span>
-            </button>
-            <button
-              className={`seg-item ${viewMode === "luminance" ? "active" : ""}`}
-              disabled={!selectedJob?.mastered_gray_url}
-              onClick={() => setViewMode("luminance")}
-            >
-              <span>Luminanz L*</span>
-              <span className="kbd-hint">4</span>
-            </button>
-            <button
-              className={`seg-item ${
-                viewMode === "diagnostic" ? "active" : ""
-              }`}
-              disabled={!selectedOutput?.diagnostic_url}
-              onClick={() => setViewMode("diagnostic")}
-            >
-              <span>300% Audit</span>
-              <span className="kbd-hint">5</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="toolbar-right">
-          {selectedOutput?.output_2x_url && (
-            <div className="seg-track mono">
-              <button
-                className={`seg-item ${previewRes === "1x" ? "active" : ""}`}
-                onClick={() => setPreviewRes("1x")}
-              >
-                1×
-              </button>
-              <button
-                className={`seg-item ${previewRes === "2x" ? "active" : ""}`}
-                onClick={() => setPreviewRes("2x")}
-              >
-                2× SR
-              </button>
+    <I18nProvider locale={locale} setLocale={handleLocaleChange}>
+      <div className="app-shell">
+        {/* Slim 40px Precision Workstation Toolbar */}
+        <header className="toolbar">
+          <div className="toolbar-left">
+            <div className="brand-mark">
+              <SplitApertureMark />
+              <span>RestorePhoto</span>
             </div>
-          )}
-
-          <div className="seg-track mono">
-            {(["fit", 1, 2, 3] as const).map((z) => (
-              <button
-                key={String(z)}
-                className={`seg-item ${zoom === z ? "active" : ""}`}
-                onClick={() => setZoom(z)}
-              >
-                {z === "fit" ? "Fit" : `${z * 100}%`}
-              </button>
-            ))}
-          </div>
-
-          <button
-            className="engine-status-btn"
-            onClick={() => setModelModalOpen(true)}
-          >
-            <span
-              className={`led ${
-                download?.active ? "busy" : activePackReady ? "ok" : "warn"
-              }`}
-            />
-            <span>
-              {download?.active
-                ? `Download ${download.percent.toFixed(0)}%`
-                : activePackReady
-                ? "Modelle"
-                : "Modelle laden"}
-            </span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main 3-Column Darkroom Workstation */}
-      <div className="workstation-grid">
-        {/* LEFT PANE: Source Catalog */}
-        <aside
-          className="catalog-pane"
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDraggingCatalog(true);
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-              setDraggingCatalog(false);
-            }
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDraggingCatalog(false);
-            handleUploadFiles(Array.from(e.dataTransfer.files || []));
-          }}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept="image/*"
-            style={{ display: "none" }}
-            onChange={(e) => {
-              handleUploadFiles(Array.from(e.target.files || []));
-              e.target.value = "";
-            }}
-          />
-
-          <div className="pane-header">
-            <span className="pane-title">
-              Quelle <span className="pane-count">{jobs.length}</span>
-            </span>
-            <div className="header-actions">
-              <button
-                className="tool-btn"
-                onClick={() => fileInputRef.current?.click()}
-                title=" Bilddateien importieren"
-              >
-                <Plus size={12} /> Datei
-              </button>
-              <button
-                className={`tool-btn ${pathDrawerOpen ? "active" : ""}`}
-                onClick={() => setPathDrawerOpen((o) => !o)}
-                title="Lokalen Ordnerpfad öffnen"
-              >
-                <FolderOpen size={12} />
-              </button>
-            </div>
-          </div>
-
-          {pathDrawerOpen && (
-            <div className="path-drawer">
-              <input
-                className="field-input"
-                placeholder="Ordner- oder Bildpfad …"
-                value={folderInput}
-                autoFocus
-                onChange={(e) => setFolderInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleAddPath();
-                  if (e.key === "Escape") setPathDrawerOpen(false);
-                }}
-              />
-              <button className="tool-btn" onClick={handleAddPath}>
-                Öffnen
-              </button>
-            </div>
-          )}
-
-          <div className="catalog-list">
-            {jobs.map((j) => {
-              const outs =
-                j.outputs && j.outputs.length > 0
-                  ? j.outputs
-                  : j.variants || [];
-              const srcThumb = resolveMediaUrl(j.raw_input_url || j.input_url);
-              const isBusy = j.status === "running" || j.status === "queued";
-              const rowEta = isBusy ? computeLiveJobEta(j, nowSec) : null;
-
-              return (
-                <div
-                  key={j.id}
-                  className={`catalog-row ${
-                    selectedJob?.id === j.id ? "selected" : ""
-                  }`}
-                  onClick={() => setSelectedJobId(j.id)}
-                >
-                  {srcThumb ? (
-                    <img
-                      className="source-thumb"
-                      src={srcThumb}
-                      alt={j.filename}
-                    />
-                  ) : (
-                    <div className="source-thumb" />
-                  )}
-
-                  <div className="catalog-meta">
-                    <div className="catalog-name" title={j.filename}>
-                      {j.filename}
-                    </div>
-                    <div className="catalog-sub">
-                      <span>
-                        {j.width}×{j.height}
-                      </span>
-                      <span
-                        className={`take-counter ${
-                          outs.length >= 2 ? "has-multi" : ""
-                        }`}
-                      >
-                        {isBusy
-                          ? `V${j.next_version_num || outs.length + 1} · ${
-                              j.status === "queued"
-                                ? "Wartet"
-                                : `${j.progress.toFixed(0)}%`
-                            }${rowEta ? ` · ${formatShortDuration(rowEta)}` : ""}`
-                          : `${outs.length} ${
-                              outs.length === 1 ? "Fassung" : "Fassungen"
-                            }`}
-                      </span>
-                    </div>
-                    {isBusy && (
-                      <div className="row-progress">
-                        <div
-                          className="row-progress-fill"
-                          style={{ width: `${j.progress}%` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    className="row-remove"
-                    title="Aus Katalog entfernen"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      api.deleteJob(j.id).then((r) => applyIncomingJobs(r.jobs));
-                    }}
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {draggingCatalog && (
-            <div className="drop-overlay">
-              <Upload size={18} />
-              <span>Fotos hier ablegen</span>
-            </div>
-          )}
-        </aside>
-
-        {/* CENTER PANE: Loupe + Takes Filmstrip */}
-        <SplitCanvas
-          job={selectedJob}
-          outputs={selectedJobOutputs}
-          selectedOutput={selectedOutput}
-          onSelectOutput={(oid) => {
-            if (!selectedJob) return;
-            setSelectedOutputByJob((m) => ({ ...m, [selectedJob.id]: oid }));
-          }}
-          compareSource={compareSource}
-          onChangeCompareSource={(src) => {
-            if (!selectedJob) return;
-            setCompareSourceByJob((m) => ({ ...m, [selectedJob.id]: src }));
-          }}
-          onDeleteOutput={handleDeleteOutput}
-          onAdoptSettings={handleAdoptSettings}
-          viewMode={viewMode}
-          onChangeViewMode={setViewMode}
-          zoom={zoom}
-          onZoomChange={setZoom}
-          previewRes={previewRes}
-          liveEtaText={
-            selectedLiveEtaSec ? formatShortDuration(selectedLiveEtaSec) : ""
-          }
-          onDropFiles={handleUploadFiles}
-        />
-
-        {/* RIGHT PANE: Tactile Development Inspector */}
-        <aside className="inspector-pane">
-          <div className="pane-header">
-            <span className="pane-title">Entwicklung</span>
-            {selectedJob && (
-              <span className="mono" style={{ fontSize: 11, color: "var(--text-mid)" }}>
-                Ziel → V{nextVerNum}
-              </span>
-            )}
-          </div>
-
-          {/* Active Render Strip */}
-          {selectedJob &&
-            (selectedJob.status === "running" ||
-              selectedJob.status === "queued") && (
-              <div className="active-job-strip">
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: 11.5,
-                  }}
-                >
-                  <span style={{ fontWeight: 500 }}>
-                    {selectedJob.status === "queued"
-                      ? `Eingereiht V${nextVerNum}`
-                      : `Entwickelt V${nextVerNum} …`}
-                  </span>
-                  <span className="mono" style={{ fontSize: 11, color: "var(--text-mid)" }}>
-                    {selectedElapsedSec !== null
-                      ? `${formatShortDuration(selectedElapsedSec, false)} · `
-                      : ""}
-                    {selectedLiveEtaSec !== null
-                      ? `ETA ${formatShortDuration(selectedLiveEtaSec)}`
-                      : `${selectedJob.progress.toFixed(0)}%`}
-                  </span>
-                </div>
-                <div className="strip-track">
-                  <div
-                    className="strip-fill"
-                    style={{ width: `${selectedJob.progress}%` }}
-                  />
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 11,
-                      color: "var(--text-lo)",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {selectedJob.message}
-                  </span>
-                  <button
-                    className="btn-stop"
-                    onClick={() =>
-                      api
-                        .cancelJob(selectedJob.id)
-                        .then((r) => applyIncomingJobs(r.jobs))
-                    }
-                  >
-                    <Square size={10} /> Stopp
-                  </button>
-                </div>
-              </div>
-            )}
-
-          <div className="inspector-body">
-            {/* Section 1: Color Engine */}
-            <div className="insp-section">
-              <div className="insp-head">
-                <span className="insp-label">Farb-Engine</span>
-                <span
-                  className="insp-value"
-                  title={
-                    timingProfile?.source === "calibrated"
-                      ? `Selbstkalibriert aus ${timingProfile.samples_recorded} lokalen Messläufen`
-                      : "Hardware-Schätzwert für diese Konfiguration"
-                  }
-                >
-                  {settings.backend === "flux3" ? "16 Steps" : "4 Steps"}
-                  {estimatedRunSec !== null
-                    ? ` · ${formatShortDuration(estimatedRunSec)}`
-                    : ""}
+            {system && (
+              <>
+                <div className="brand-divider" />
+                <span className="hw-readout">
+                  {system.gpu_name.replace("NVIDIA GeForce ", "")} ·{" "}
+                  {system.gpu_backend}
                 </span>
-              </div>
+              </>
+            )}
+          </div>
 
-              <div className="seg-track full cols-2">
+          <div className="toolbar-center">
+            <div className="seg-track">
+              <button
+                className={`seg-item ${viewMode === "split" ? "active" : ""}`}
+                disabled={!selectedOutput}
+                onClick={() => setViewMode("split")}
+              >
+                <span>{t("Split")}</span>
+                <span className="kbd-hint">1</span>
+              </button>
+              <button
+                className={`seg-item ${viewMode === "side" ? "active" : ""}`}
+                disabled={!selectedOutput}
+                onClick={() => setViewMode("side")}
+              >
+                <span>{t("2-Up")}</span>
+                <span className="kbd-hint">2</span>
+              </button>
+              <button
+                className={`seg-item ${viewMode === "after" ? "active" : ""}`}
+                onClick={() => setViewMode("after")}
+              >
+                <span>{selectedOutput ? t("Result") : t("Source")}</span>
+                <span className="kbd-hint">3</span>
+              </button>
+              <button
+                className={`seg-item ${
+                  viewMode === "luminance" ? "active" : ""
+                }`}
+                disabled={!selectedJob?.mastered_gray_url}
+                onClick={() => setViewMode("luminance")}
+              >
+                <span>{t("Luminance L*")}</span>
+                <span className="kbd-hint">4</span>
+              </button>
+              <button
+                className={`seg-item ${
+                  viewMode === "diagnostic" ? "active" : ""
+                }`}
+                disabled={!selectedOutput?.diagnostic_url}
+                onClick={() => setViewMode("diagnostic")}
+              >
+                <span>{t("300% Audit")}</span>
+                <span className="kbd-hint">5</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="toolbar-right">
+            {selectedOutput?.output_2x_url && (
+              <div className="seg-track mono">
                 <button
-                  className={`seg-item ${
-                    settings.backend === "flux3" ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    setSettings((s) => ({ ...s, backend: "flux3", quant: "q6" }))
-                  }
+                  className={`seg-item ${previewRes === "1x" ? "active" : ""}`}
+                  onClick={() => setPreviewRes("1x")}
                 >
-                  FLUX.3 Q6
+                  1×
                 </button>
                 <button
-                  className={`seg-item ${
-                    settings.backend === "fibo2" ? "active" : ""
-                  }`}
-                  onClick={() =>
-                    setSettings((s) => ({ ...s, backend: "fibo2" }))
-                  }
+                  className={`seg-item ${previewRes === "2x" ? "active" : ""}`}
+                  onClick={() => setPreviewRes("2x")}
                 >
-                  Fibo 2.0 Turbo
+                  2× SR
                 </button>
               </div>
+            )}
 
-              <div className="engine-caption">
-                {settings.backend === "flux3"
-                  ? "Neutrale Archiv-Farbwiedergabe, kühles Tageslicht & feine Hauttöne."
-                  : "Schnelle 4-Step-Synthese mit wärmerer Vintage-Charakteristik."}
-              </div>
+            <div className="seg-track mono">
+              {(["fit", 1, 2, 3] as const).map((z) => (
+                <button
+                  key={String(z)}
+                  className={`seg-item ${zoom === z ? "active" : ""}`}
+                  onClick={() => setZoom(z)}
+                >
+                  {z === "fit" ? t("Fit") : `${z * 100}%`}
+                </button>
+              ))}
+            </div>
 
-              {settings.backend === "flux3" && (
-                <div className="param-row">
-                  <span className="param-name">9B Prompt-Upsampler</span>
-                  <button
-                    className={`toggle ${settings.use_pup ? "on" : ""}`}
-                    onClick={() =>
-                      setSettings((s) => ({ ...s, use_pup: !s.use_pup }))
-                    }
-                  />
+            <div className="lang-picker-wrap" ref={langMenuRef}>
+              <button
+                type="button"
+                className={`lang-btn ${langMenuOpen ? "active" : ""}`}
+                title={t("Language")}
+                aria-label={t("Language")}
+                onClick={() => setLangMenuOpen((o) => !o)}
+              >
+                <Globe size={12} />
+                <span>{shortLocale}</span>
+              </button>
+
+              {langMenuOpen && (
+                <div className="lang-popover" role="menu">
+                  <div className="lang-popover-head">{t("Language")}</div>
+                  {AVAILABLE_LOCALES.map((loc) => {
+                    const selected = loc.code === locale;
+                    return (
+                      <button
+                        key={loc.code}
+                        type="button"
+                        role="menuitem"
+                        className={`lang-option ${selected ? "selected" : ""}`}
+                        onClick={() => {
+                          handleLocaleChange(loc.code);
+                          setLangMenuOpen(false);
+                        }}
+                      >
+                        <span>{loc.name}</span>
+                        <span className="lang-code-badge">{loc.shortCode}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            {/* Section 2: Chroma Density */}
-            <div className="insp-section">
-              <div className="insp-head">
-                <span className="insp-label">OKLab Farbdichte</span>
-                <span className="insp-value">
-                  {settings.chroma_gain.toFixed(2)}×
-                </span>
-              </div>
-
-              <input
-                type="range"
-                className="range-slider"
-                min={0.65}
-                max={1.65}
-                step={0.05}
-                value={settings.chroma_gain}
-                onChange={(e) =>
-                  setSettings((s) => ({
-                    ...s,
-                    chroma_gain: parseFloat(e.target.value),
-                  }))
-                }
+            <button
+              className="engine-status-btn"
+              onClick={() => setModelModalOpen(true)}
+            >
+              <span
+                className={`led ${
+                  download?.active ? "busy" : activePackReady ? "ok" : "warn"
+                }`}
               />
+              <span>
+                {download?.active
+                  ? t("Download {0}%", download.percent.toFixed(0))
+                  : activePackReady
+                  ? t("Models")
+                  : t("Get Models")}
+              </span>
+            </button>
+          </div>
+        </header>
 
-              <div className="preset-ticks mono">
-                {CHROMA_TICKS.map((t) => (
-                  <button
-                    key={t.label}
-                    className={`tick-btn ${
-                      Math.abs(settings.chroma_gain - t.val) < 0.04
-                        ? "active"
-                        : ""
-                    }`}
-                    onClick={() =>
-                      setSettings((s) => ({ ...s, chroma_gain: t.val }))
-                    }
-                  >
-                    {t.label}
-                  </button>
-                ))}
+        {/* Main 3-Column Darkroom Workstation */}
+        <div className="workstation-grid">
+          {/* LEFT PANE: Source Catalog */}
+          <aside
+            className="catalog-pane"
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDraggingCatalog(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                setDraggingCatalog(false);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDraggingCatalog(false);
+              handleUploadFiles(Array.from(e.dataTransfer.files || []));
+            }}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                handleUploadFiles(Array.from(e.target.files || []));
+                e.target.value = "";
+              }}
+            />
+
+            <div className="pane-header">
+              <span className="pane-title">
+                {t("Source")} <span className="pane-count">{jobs.length}</span>
+              </span>
+              <div className="header-actions">
+                <button
+                  className="tool-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  title={t("Import image files")}
+                >
+                  <Plus size={12} /> {t("File")}
+                </button>
+                <button
+                  className={`tool-btn ${pathDrawerOpen ? "active" : ""}`}
+                  onClick={() => setPathDrawerOpen((o) => !o)}
+                  title={t("Open local folder path")}
+                >
+                  <FolderOpen size={12} />
+                </button>
               </div>
             </div>
 
-            {/* Section 3: Seed & Processing */}
-            <div className="insp-section">
-              <div className="insp-head">
-                <span className="insp-label">Seed & Geometrie</span>
+            {pathDrawerOpen && (
+              <div className="path-drawer">
+                <input
+                  className="field-input"
+                  placeholder={t("Folder or image path …")}
+                  value={folderInput}
+                  autoFocus
+                  onChange={(e) => setFolderInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleAddPath();
+                    if (e.key === "Escape") setPathDrawerOpen(false);
+                  }}
+                />
+                <button className="tool-btn" onClick={handleAddPath}>
+                  {t("Open")}
+                </button>
               </div>
+            )}
 
-              <div className="seed-bar">
-                <div className="seg-track">
-                  <button
-                    className={`seg-item ${autoSeed ? "active" : ""}`}
-                    onClick={() => setAutoSeed(true)}
+            <div className="catalog-list">
+              {jobs.map((j) => {
+                const outs =
+                  j.outputs && j.outputs.length > 0
+                    ? j.outputs
+                    : j.variants || [];
+                const srcThumb = resolveMediaUrl(j.raw_input_url || j.input_url);
+                const isBusy = j.status === "running" || j.status === "queued";
+                const rowEta = isBusy ? computeLiveJobEta(j, nowSec) : null;
+
+                return (
+                  <div
+                    key={j.id}
+                    className={`catalog-row ${
+                      selectedJob?.id === j.id ? "selected" : ""
+                    }`}
+                    onClick={() => setSelectedJobId(j.id)}
                   >
-                    Auto
+                    {srcThumb ? (
+                      <img
+                        className="source-thumb"
+                        src={srcThumb}
+                        alt={j.filename}
+                      />
+                    ) : (
+                      <div className="source-thumb" />
+                    )}
+
+                    <div className="catalog-meta">
+                      <div className="catalog-name" title={j.filename}>
+                        {j.filename}
+                      </div>
+                      <div className="catalog-sub">
+                        <span>
+                          {j.width}×{j.height}
+                        </span>
+                        <span
+                          className={`take-counter ${
+                            outs.length >= 2 ? "has-multi" : ""
+                          }`}
+                        >
+                          {isBusy
+                            ? `V${j.next_version_num || outs.length + 1} · ${
+                                j.status === "queued"
+                                  ? t("Queued")
+                                  : `${j.progress.toFixed(0)}%`
+                              }${rowEta ? ` · ${formatShortDuration(rowEta)}` : ""}`
+                            : outs.length === 1
+                            ? t("{0} take", outs.length)
+                            : t("{0} takes", outs.length)}
+                        </span>
+                      </div>
+                      {isBusy && (
+                        <div className="row-progress">
+                          <div
+                            className="row-progress-fill"
+                            style={{ width: `${j.progress}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      className="row-remove"
+                      title={t("Remove from catalog")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        api.deleteJob(j.id).then((r) => applyIncomingJobs(r.jobs));
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {draggingCatalog && (
+              <div className="drop-overlay">
+                <Upload size={18} />
+                <span>{t("Drop photos here")}</span>
+              </div>
+            )}
+          </aside>
+
+          {/* CENTER PANE: Loupe + Takes Filmstrip */}
+          <SplitCanvas
+            job={selectedJob}
+            outputs={selectedJobOutputs}
+            selectedOutput={selectedOutput}
+            onSelectOutput={(oid) => {
+              if (!selectedJob) return;
+              setSelectedOutputByJob((m) => ({ ...m, [selectedJob.id]: oid }));
+            }}
+            compareSource={compareSource}
+            onChangeCompareSource={(src) => {
+              if (!selectedJob) return;
+              setCompareSourceByJob((m) => ({ ...m, [selectedJob.id]: src }));
+            }}
+            onDeleteOutput={handleDeleteOutput}
+            onAdoptSettings={handleAdoptSettings}
+            viewMode={viewMode}
+            onChangeViewMode={setViewMode}
+            zoom={zoom}
+            onZoomChange={setZoom}
+            previewRes={previewRes}
+            liveEtaText={
+              selectedLiveEtaSec ? formatShortDuration(selectedLiveEtaSec) : ""
+            }
+            onDropFiles={handleUploadFiles}
+          />
+
+          {/* RIGHT PANE: Tactile Development Inspector */}
+          <aside className="inspector-pane">
+            <div className="pane-header">
+              <span className="pane-title">{t("Develop")}</span>
+              {selectedJob && (
+                <span className="mono" style={{ fontSize: 11, color: "var(--text-mid)" }}>
+                  {t("Target → V{0}", nextVerNum)}
+                </span>
+              )}
+            </div>
+
+            {/* Active Render Strip */}
+            {selectedJob &&
+              (selectedJob.status === "running" ||
+                selectedJob.status === "queued") && (
+                <div className="active-job-strip">
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <span style={{ fontWeight: 500 }}>
+                      {selectedJob.status === "queued"
+                        ? t("Queued V{0}", nextVerNum)
+                        : t("Developing V{0} …", nextVerNum)}
+                    </span>
+                    <span className="mono" style={{ fontSize: 11, color: "var(--text-mid)" }}>
+                      {selectedElapsedSec !== null
+                        ? `${formatShortDuration(selectedElapsedSec, false)} · `
+                        : ""}
+                      {selectedLiveEtaSec !== null
+                        ? `ETA ${formatShortDuration(selectedLiveEtaSec)}`
+                        : `${selectedJob.progress.toFixed(0)}%`}
+                    </span>
+                  </div>
+                  <div className="strip-track">
+                    <div
+                      className="strip-fill"
+                      style={{ width: `${selectedJob.progress}%` }}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: "var(--text-lo)",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {translateBackendMessage(t, selectedJob.message)}
+                    </span>
+                    <button
+                      className="btn-stop"
+                      onClick={() =>
+                        api
+                          .cancelJob(selectedJob.id)
+                          .then((r) => applyIncomingJobs(r.jobs))
+                      }
+                    >
+                      <Square size={10} /> {t("Stop")}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            <div className="inspector-body">
+              {/* Section 1: Color Engine */}
+              <div className="insp-section">
+                <div className="insp-head">
+                  <span className="insp-label">{t("Color Engine")}</span>
+                  <span
+                    className="insp-value"
+                    title={
+                      timingProfile?.source === "calibrated"
+                        ? t(
+                            "Self-calibrated from {0} local runs",
+                            timingProfile.samples_recorded
+                          )
+                        : t("Hardware baseline estimate for this configuration")
+                    }
+                  >
+                    {settings.backend === "flux3"
+                      ? t("16 Steps")
+                      : t("4 Steps")}
+                    {estimatedRunSec !== null
+                      ? ` · ${formatShortDuration(estimatedRunSec)}`
+                      : ""}
+                  </span>
+                </div>
+
+                <div className="seg-track full cols-2">
+                  <button
+                    className={`seg-item ${
+                      settings.backend === "flux3" ? "active" : ""
+                    }`}
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, backend: "flux3", quant: "q6" }))
+                    }
+                  >
+                    FLUX.3 Q6
                   </button>
                   <button
-                    className={`seg-item ${!autoSeed ? "active" : ""}`}
-                    onClick={() => setAutoSeed(false)}
+                    className={`seg-item ${
+                      settings.backend === "fibo2" ? "active" : ""
+                    }`}
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, backend: "fibo2" }))
+                    }
                   >
-                    Fix
+                    Fibo 2.0 Turbo
                   </button>
                 </div>
 
+                <div className="engine-caption">
+                  {settings.backend === "flux3"
+                    ? t(
+                        "Neutral archival color rendition, natural daylight & accurate skin tones."
+                      )
+                    : t(
+                        "Fast 4-step synthesis with warmer vintage film character."
+                      )}
+                </div>
+
+                {settings.backend === "flux3" && (
+                  <div className="param-row">
+                    <span className="param-name">{t("9B Prompt Upsampler")}</span>
+                    <button
+                      className={`toggle ${settings.use_pup ? "on" : ""}`}
+                      onClick={() =>
+                        setSettings((s) => ({ ...s, use_pup: !s.use_pup }))
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Section 2: Chroma Density */}
+              <div className="insp-section">
+                <div className="insp-head">
+                  <span className="insp-label">{t("OKLab Chroma Density")}</span>
+                  <span className="insp-value">
+                    {settings.chroma_gain.toFixed(2)}×
+                  </span>
+                </div>
+
                 <input
-                  type="number"
-                  className="field-input mono"
-                  value={settings.seed}
-                  disabled={autoSeed}
+                  type="range"
+                  className="range-slider"
+                  min={0.65}
+                  max={1.65}
+                  step={0.05}
+                  value={settings.chroma_gain}
                   onChange={(e) =>
                     setSettings((s) => ({
                       ...s,
-                      seed: parseInt(e.target.value || "42", 10) || 42,
+                      chroma_gain: parseFloat(e.target.value),
                     }))
                   }
                 />
 
-                <button
-                  className="tool-btn"
-                  style={{ height: 26 }}
-                  title="Neuen Zufalls-Seed würfeln"
-                  onClick={() => {
-                    setAutoSeed(false);
-                    setSettings((s) => ({
-                      ...s,
-                      seed: rollRandomSeed(s.seed),
-                    }));
-                  }}
-                >
-                  <Dices size={13} />
-                </button>
-              </div>
-
-              <div className="param-row">
-                <span className="param-name">Varianten pro Lauf</span>
-                <div className="seg-track mono">
-                  {[1, 2, 3].map((n) => (
+                <div className="preset-ticks mono">
+                  {CHROMA_TICKS.map((tk) => (
                     <button
-                      key={n}
-                      className={`seg-item ${
-                        settings.variants === n ? "active" : ""
+                      key={tk.label}
+                      className={`tick-btn ${
+                        Math.abs(settings.chroma_gain - tk.val) < 0.04
+                          ? "active"
+                          : ""
                       }`}
                       onClick={() =>
-                        setSettings((s) => ({ ...s, variants: n }))
+                        setSettings((s) => ({ ...s, chroma_gain: tk.val }))
                       }
                     >
-                      {n}
+                      {tk.label}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="param-row">
-                <span className="param-name">2× Super-Resolution</span>
-                <button
-                  className={`toggle ${settings.upscale === "2x" ? "on" : ""}`}
-                  onClick={() =>
-                    setSettings((s) => ({
-                      ...s,
-                      upscale: s.upscale === "2x" ? null : "2x",
-                    }))
-                  }
-                />
-              </div>
-
-              <div className="param-row">
-                <span className="param-name">Papierrand behalten</span>
-                <button
-                  className={`toggle ${settings.keep_border ? "on" : ""}`}
-                  onClick={() =>
-                    setSettings((s) => ({
-                      ...s,
-                      keep_border: !s.keep_border,
-                    }))
-                  }
-                />
-              </div>
-
-              <div
-                className="param-row"
-                title="Erlaubt Abdunkeln/Aufhellen von Oberflächen (z. B. dunkle Hauttöne oder schwarzer Lack) unter Erhalt aller Original-Poren & Falten"
-              >
-                <span className="param-name">
-                  Tonwert-Umfärbung (Albedo)
-                  {zoneRequestsAlbedo && !settings.allow_albedo_shift ? " · Auto" : ""}
-                </span>
-                <button
-                  className={`toggle ${effectiveAlbedoShift ? "on" : ""}`}
-                  onClick={() =>
-                    setSettings((s) => ({
-                      ...s,
-                      allow_albedo_shift: !effectiveAlbedoShift,
-                    }))
-                  }
-                />
-              </div>
-
-              <input
-                className="field-input"
-                placeholder={`Bezeichnung für V${nextVerNum} (optional) …`}
-                value={settings.run_label}
-                onChange={(e) =>
-                  setSettings((s) => ({ ...s, run_label: e.target.value }))
-                }
-              />
-            </div>
-
-            {/* Section 4: Unified Zone Palette (always driven by the bottom white Develop button!) */}
-            {selectedJob && (
+              {/* Section 3: Seed & Processing */}
               <div className="insp-section">
-                <button
-                  className="section-toggle"
-                  onClick={() => setZonesOpen((o) => !o)}
-                >
-                  <span className="insp-label">
-                    Zonen-Palette
-                    {editedSpec ? ` (${editedSpec.zones.length})` : ""}
-                  </span>
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
+                <div className="insp-head">
+                  <span className="insp-label">{t("Seed & Geometry")}</span>
+                </div>
+
+                <div className="seed-bar">
+                  <div className="seg-track">
+                    <button
+                      className={`seg-item ${autoSeed ? "active" : ""}`}
+                      onClick={() => setAutoSeed(true)}
+                    >
+                      {t("Auto")}
+                    </button>
+                    <button
+                      className={`seg-item ${!autoSeed ? "active" : ""}`}
+                      onClick={() => setAutoSeed(false)}
+                    >
+                      {t("Fixed")}
+                    </button>
+                  </div>
+
+                  <input
+                    type="number"
+                    className="field-input mono"
+                    value={settings.seed}
+                    disabled={autoSeed}
+                    onChange={(e) =>
+                      setSettings((s) => ({
+                        ...s,
+                        seed: parseInt(e.target.value || "42", 10) || 42,
+                      }))
+                    }
+                  />
+
+                  <button
+                    className="tool-btn"
+                    style={{ height: 26 }}
+                    title={t("Roll random seed")}
+                    onClick={() => {
+                      setAutoSeed(false);
+                      setSettings((s) => ({
+                        ...s,
+                        seed: rollRandomSeed(s.seed),
+                      }));
                     }}
                   >
-                    {hasZoneEdits && (
-                      <span
-                        className="mono"
-                        style={{ fontSize: 10, color: "var(--signal-amber)" }}
-                      >
-                        {modifiedZoneIndices.size} editiert
-                      </span>
-                    )}
-                    {zonesOpen ? (
-                      <ChevronUp size={13} color="var(--text-lo)" />
-                    ) : (
-                      <ChevronDown size={13} color="var(--text-lo)" />
-                    )}
-                  </span>
-                </button>
+                    <Dices size={13} />
+                  </button>
+                </div>
 
-                {zonesOpen && (
-                  <div className="zone-stack">
-                    <div className="zone-toolbar">
+                <div className="param-row">
+                  <span className="param-name">{t("Variants per run")}</span>
+                  <div className="seg-track mono">
+                    {[1, 2, 3].map((n) => (
                       <button
-                        className="tool-btn"
-                        disabled={
-                          Boolean(rescanningJobId) ||
-                          refiningZones ||
-                          selectedJob.status === "running" ||
-                          selectedJob.status === "queued"
+                        key={n}
+                        className={`seg-item ${
+                          settings.variants === n ? "active" : ""
+                        }`}
+                        onClick={() =>
+                          setSettings((s) => ({ ...s, variants: n }))
                         }
-                        title="Qwen3-VL Szenen-KI erneut über das S/W-Original laufen lassen und Zonen frisch erkennen"
-                        onClick={handleRescanZones}
                       >
-                        {rescanningJobId === selectedJob.id ? (
-                          <>
-                            <Loader2 size={11} className="spin" />
-                            <span>Analysiere S/W-Foto …</span>
-                          </>
-                        ) : (
-                          <>
-                            <RefreshCw size={11} />
-                            <span>
-                              {editedSpec
-                                ? "Zonen neu"
-                                : "Zonen jetzt erkennen"}
-                              {timingProfile
-                                ? ` · ${formatShortDuration(
-                                    timingProfile.stage2_vlm
-                                  )}`
-                                : ""}
-                            </span>
-                          </>
-                        )}
+                        {n}
                       </button>
+                    ))}
+                  </div>
+                </div>
 
-                      <div
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                        }}
-                      >
-                        {preRefineSpec && (
-                          <button
-                            className="tool-btn"
-                            disabled={refiningZones}
-                            title="Letzte KI-Verfeinerung rückgängig machen"
-                            onClick={() => {
-                              setEditedSpec(preRefineSpec);
-                              setPreRefineSpec(null);
-                            }}
-                          >
-                            <span>KI-Undo</span>
-                          </button>
-                        )}
+                <div className="param-row">
+                  <span className="param-name">{t("2× Super-Resolution")}</span>
+                  <button
+                    className={`toggle ${settings.upscale === "2x" ? "on" : ""}`}
+                    onClick={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        upscale: s.upscale === "2x" ? null : "2x",
+                      }))
+                    }
+                  />
+                </div>
 
-                        {hasZoneEdits && selectedJob.scene_spec && (
-                          <button
-                            className="tool-btn"
-                            disabled={refiningZones}
-                            title="Alle Zonen auf aktuelle Original-Analyse zurücksetzen"
-                            onClick={() => {
-                              if (!selectedJob.scene_spec) return;
-                              setPreRefineSpec(null);
-                              setEditedSpec(
-                                JSON.parse(
-                                  JSON.stringify(selectedJob.scene_spec)
-                                )
-                              );
-                            }}
-                          >
-                            <RotateCcw size={11} />
-                            <span>Reset</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                <div className="param-row">
+                  <span className="param-name">{t("Keep paper border")}</span>
+                  <button
+                    className={`toggle ${settings.keep_border ? "on" : ""}`}
+                    onClick={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        keep_border: !s.keep_border,
+                      }))
+                    }
+                  />
+                </div>
 
-                    {editedSpec && (
-                      <div className="zone-ai-box">
-                        <button
-                          className={`zone-ai-btn ${
-                            modifiedZoneIndices.size > 0 ||
-                            zoneDirective.trim().length > 0
-                              ? "ready"
-                              : ""
-                          }`}
-                          disabled={
-                            refiningZones ||
-                            Boolean(rescanningJobId) ||
-                            (modifiedZoneIndices.size === 0 &&
-                              zoneDirective.trim().length === 0)
-                          }
-                          title={
-                            zoneDirective.trim()
-                              ? "Stil-Impuls per Qwen3-VL auf passende Bildzonen übertragen"
-                              : modifiedZoneIndices.size > 0
-                              ? "Editierte Kurznotizen per Qwen3-VL in präzise englische Farb- & Lichtbeschreibungen übersetzen"
-                              : "Editiere eine Zone unten oder gib einen Stil-Impuls ein"
-                          }
-                          onClick={() => handleRefineZones()}
+                <div
+                  className="param-row"
+                  title={t(
+                    "Allows darkening/lightening surfaces (e.g. deep skin tones or dark paint) while preserving every original pore & crease"
+                  )}
+                >
+                  <span className="param-name">
+                    {t("Tonal Recolor (Albedo)")}
+                    {zoneRequestsAlbedo && !settings.allow_albedo_shift
+                      ? ` · ${t("Auto")}`
+                      : ""}
+                  </span>
+                  <button
+                    className={`toggle ${effectiveAlbedoShift ? "on" : ""}`}
+                    onClick={() =>
+                      setSettings((s) => ({
+                        ...s,
+                        allow_albedo_shift: !effectiveAlbedoShift,
+                      }))
+                    }
+                  />
+                </div>
+
+                <input
+                  className="field-input"
+                  placeholder={t("Label for V{0} (optional) …", nextVerNum)}
+                  value={settings.run_label}
+                  onChange={(e) =>
+                    setSettings((s) => ({ ...s, run_label: e.target.value }))
+                  }
+                />
+              </div>
+
+              {/* Section 4: Unified Zone Palette */}
+              {selectedJob && (
+                <div className="insp-section">
+                  <button
+                    className="section-toggle"
+                    onClick={() => setZonesOpen((o) => !o)}
+                  >
+                    <span className="insp-label">
+                      {t("Zone Palette")}
+                      {editedSpec ? ` (${editedSpec.zones.length})` : ""}
+                    </span>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      {hasZoneEdits && (
+                        <span
+                          className="mono"
+                          style={{ fontSize: 10, color: "var(--signal-amber)" }}
                         >
-                          {refiningZones ? (
+                          {t("{0} edited", modifiedZoneIndices.size)}
+                        </span>
+                      )}
+                      {zonesOpen ? (
+                        <ChevronUp size={13} color="var(--text-lo)" />
+                      ) : (
+                        <ChevronDown size={13} color="var(--text-lo)" />
+                      )}
+                    </span>
+                  </button>
+
+                  {zonesOpen && (
+                    <div className="zone-stack">
+                      <div className="zone-toolbar">
+                        <button
+                          className="tool-btn"
+                          disabled={
+                            Boolean(rescanningJobId) ||
+                            refiningZones ||
+                            selectedJob.status === "running" ||
+                            selectedJob.status === "queued"
+                          }
+                          title={t(
+                            "Re-run Qwen3-VL scene AI on the original B&W photo to freshly detect zones"
+                          )}
+                          onClick={handleRescanZones}
+                        >
+                          {rescanningJobId === selectedJob.id ? (
                             <>
-                              <span
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                }}
-                              >
-                                <Loader2 size={11} className="spin" />
-                                <span>KI verfeinert Zonen …</span>
-                              </span>
-                              <span className="zone-ai-eta mono">
-                                {formatShortDuration(estimatedRefineSec)}
-                              </span>
+                              <Loader2 size={11} className="spin" />
+                              <span>{t("Analyzing B&W photo …")}</span>
                             </>
                           ) : (
                             <>
+                              <RefreshCw size={11} />
                               <span>
-                                {zoneDirective.trim()
-                                  ? "KI-Anweisung anwenden"
-                                  : modifiedZoneIndices.size > 0
-                                  ? `Edits mit KI verfeinern (${modifiedZoneIndices.size})`
-                                  : "Edits mit KI verfeinern"}
-                              </span>
-                              <span className="zone-ai-eta mono">
-                                {formatShortDuration(estimatedRefineSec)}
+                                {editedSpec
+                                  ? t("Rescan Zones")
+                                  : t("Detect Zones")}
+                                {timingProfile
+                                  ? ` · ${formatShortDuration(
+                                      timingProfile.stage2_vlm
+                                    )}`
+                                  : ""}
                               </span>
                             </>
                           )}
                         </button>
 
-                        <input
-                          className="field-input zone-ai-input"
-                          spellCheck={false}
-                          disabled={refiningZones || Boolean(rescanningJobId)}
-                          placeholder="Oder Stil-Impuls (z. B. Cyberpunk Neon, Herbst) …"
-                          value={zoneDirective}
-                          onChange={(e) => setZoneDirective(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && zoneDirective.trim()) {
-                              e.preventDefault();
-                              handleRefineZones();
-                            }
-                          }}
-                        />
-                      </div>
-                    )}
-
-                    {!editedSpec ? (
-                      <div style={{ fontSize: 11, color: "var(--text-lo)" }}>
-                        Noch keine Szenen-Analyse – wird beim ersten Entwickeln
-                        automatisch erstellt oder oben per Klick vorab erkannt.
-                      </div>
-                    ) : (
-                      editedSpec.zones.map((z, idx) => {
-                        const isMod = modifiedZoneIndices.has(idx);
-                        const baseDesc =
-                          selectedJob.scene_spec?.zones?.[idx]
-                            ?.color_description;
-                        return (
-                          <div key={idx} className="zone-item">
-                            <div
-                              className={`zone-item-head ${
-                                isMod ? "modified" : ""
-                              }`}
-                            >
-                              <span>{z.zone}</span>
-                              <span
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: 4,
-                                }}
-                              >
-                                <span className="zone-item-loc">
-                                  {z.location}
-                                </span>
-                                {isMod && (
-                                  <button
-                                    className="zone-mini-ai-btn"
-                                    disabled={refiningZones}
-                                    title="Nur diese Zone mit KI verfeinern"
-                                    onClick={() =>
-                                      handleRefineZones([idx], "")
-                                    }
-                                  >
-                                    KI
-                                  </button>
-                                )}
-                                {isMod && baseDesc !== undefined && (
-                                  <button
-                                    className="zone-revert-btn"
-                                    title="Diese Zone zurücksetzen"
-                                    onClick={() => {
-                                      setEditedSpec((prev) => {
-                                        if (!prev) return prev;
-                                        const nextZones = [...prev.zones];
-                                        nextZones[idx] = {
-                                          ...nextZones[idx],
-                                          color_description: baseDesc,
-                                        };
-                                        return { ...prev, zones: nextZones };
-                                      });
-                                    }}
-                                  >
-                                    ↺
-                                  </button>
-                                )}
-                              </span>
-                            </div>
-                            <AutoGrowTextarea
-                              value={z.color_description}
-                              modified={isMod}
-                              onChange={(val) => {
-                                setEditedSpec((prev) => {
-                                  if (!prev) return prev;
-                                  const nextZones = [...prev.zones];
-                                  nextZones[idx] = {
-                                    ...nextZones[idx],
-                                    color_description: val,
-                                  };
-                                  const nextVariants = prev.variants.map(
-                                    (vp, vi) =>
-                                      vi === 0
-                                        ? {
-                                            ...vp,
-                                            hero_overrides:
-                                              vp.hero_overrides.map((ho) =>
-                                                ho.zone.toLowerCase() ===
-                                                z.zone.toLowerCase()
-                                                  ? {
-                                                      ...ho,
-                                                      color_description: val,
-                                                    }
-                                                  : ho
-                                              ),
-                                          }
-                                        : vp
-                                  );
-                                  return {
-                                    ...prev,
-                                    zones: nextZones,
-                                    variants: nextVariants,
-                                  };
-                                });
-                              }}
-                            />
-                          </div>
-                        );
-                      })
-                    )}
-
-                    {/* Transparent & Removable Neutral Locks (achromatic_zones) — zero hidden grey overrides! */}
-                    {editedSpec &&
-                      editedSpec.achromatic_zones &&
-                      editedSpec.achromatic_zones.length > 0 && (
                         <div
                           style={{
-                            marginTop: 6,
-                            paddingTop: 7,
-                            borderTop: "1px solid var(--line-subtle)",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 5,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
                           }}
                         >
-                          <span className="insp-label" style={{ fontSize: 9.5 }}>
-                            Neutral-Schutz ({editedSpec.achromatic_zones.length} ·
-                            Glas / Reifen / Dampf)
-                          </span>
-                          {editedSpec.achromatic_zones.map((az, aIdx) => (
-                            <div
-                              key={aIdx}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 6,
-                                padding: "4px 7px",
-                                background: "var(--bg-canvas)",
-                                border: "1px solid var(--line-subtle)",
-                                borderRadius: "var(--r-xs)",
-                                fontSize: 11,
-                                color: "var(--text-mid)",
+                          {preRefineSpec && (
+                            <button
+                              className="tool-btn"
+                              disabled={refiningZones}
+                              title={t("Undo last AI refinement")}
+                              onClick={() => {
+                                setEditedSpec(preRefineSpec);
+                                setPreRefineSpec(null);
                               }}
                             >
-                              <span
-                                style={{
-                                  overflow: "hidden",
-                                  textOverflow: "ellipsis",
-                                  whiteSpace: "nowrap",
-                                }}
-                                title={`${az.zone}: ${az.color_description}`}
+                              <span>{t("AI Undo")}</span>
+                            </button>
+                          )}
+
+                          {hasZoneEdits && selectedJob.scene_spec && (
+                            <button
+                              className="tool-btn"
+                              disabled={refiningZones}
+                              title={t(
+                                "Reset all zones to original scene analysis"
+                              )}
+                              onClick={() => {
+                                if (!selectedJob.scene_spec) return;
+                                setPreRefineSpec(null);
+                                setEditedSpec(
+                                  JSON.parse(
+                                    JSON.stringify(selectedJob.scene_spec)
+                                  )
+                                );
+                              }}
+                            >
+                              <RotateCcw size={11} />
+                              <span>{t("Reset")}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {editedSpec && (
+                        <div className="zone-ai-box">
+                          <button
+                            className={`zone-ai-btn ${
+                              modifiedZoneIndices.size > 0 ||
+                              zoneDirective.trim().length > 0
+                                ? "ready"
+                                : ""
+                            }`}
+                            disabled={
+                              refiningZones ||
+                              Boolean(rescanningJobId) ||
+                              (modifiedZoneIndices.size === 0 &&
+                                zoneDirective.trim().length === 0)
+                            }
+                            title={
+                              zoneDirective.trim()
+                                ? t(
+                                    "Apply style directive across matching image zones via Qwen3-VL"
+                                  )
+                                : modifiedZoneIndices.size > 0
+                                ? t(
+                                    "Translate edited shorthand notes into precise English color & lighting descriptions via Qwen3-VL"
+                                  )
+                                : t(
+                                    "Edit a zone below or enter a style directive"
+                                  )
+                            }
+                            onClick={() => handleRefineZones()}
+                          >
+                            {refiningZones ? (
+                              <>
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                  }}
+                                >
+                                  <Loader2 size={11} className="spin" />
+                                  <span>{t("AI refining zones …")}</span>
+                                </span>
+                                <span className="zone-ai-eta mono">
+                                  {formatShortDuration(estimatedRefineSec)}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span>
+                                  {zoneDirective.trim()
+                                    ? t("Apply AI Directive")
+                                    : modifiedZoneIndices.size > 0
+                                    ? t(
+                                        "Refine Edits with AI ({0})",
+                                        modifiedZoneIndices.size
+                                      )
+                                    : t("Refine Edits with AI")}
+                                </span>
+                                <span className="zone-ai-eta mono">
+                                  {formatShortDuration(estimatedRefineSec)}
+                                </span>
+                              </>
+                            )}
+                          </button>
+
+                          <input
+                            className="field-input zone-ai-input"
+                            spellCheck={false}
+                            disabled={refiningZones || Boolean(rescanningJobId)}
+                            placeholder={t(
+                              "Or style directive (e.g. Cyberpunk Neon, Autumn) …"
+                            )}
+                            value={zoneDirective}
+                            onChange={(e) => setZoneDirective(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && zoneDirective.trim()) {
+                                e.preventDefault();
+                                handleRefineZones();
+                              }
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      {!editedSpec ? (
+                        <div style={{ fontSize: 11, color: "var(--text-lo)" }}>
+                          {t(
+                            "No scene analysis yet — created automatically on first develop, or click above to detect now."
+                          )}
+                        </div>
+                      ) : (
+                        editedSpec.zones.map((z, idx) => {
+                          const isMod = modifiedZoneIndices.has(idx);
+                          const baseDesc =
+                            selectedJob.scene_spec?.zones?.[idx]
+                              ?.color_description;
+                          return (
+                            <div key={idx} className="zone-item">
+                              <div
+                                className={`zone-item-head ${
+                                  isMod ? "modified" : ""
+                                }`}
                               >
-                                {az.zone}
-                              </span>
-                              <button
-                                className="zone-revert-btn"
-                                title="Neutral-Sperre entfernen, damit diese Zone mitkoloriert wird"
-                                onClick={() => {
+                                <span>{z.zone}</span>
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                  }}
+                                >
+                                  <span className="zone-item-loc">
+                                    {z.location}
+                                  </span>
+                                  {isMod && (
+                                    <button
+                                      className="zone-mini-ai-btn"
+                                      disabled={refiningZones}
+                                      title={t("Refine only this zone with AI")}
+                                      onClick={() =>
+                                        handleRefineZones([idx], "")
+                                      }
+                                    >
+                                      {t("AI")}
+                                    </button>
+                                  )}
+                                  {isMod && baseDesc !== undefined && (
+                                    <button
+                                      className="zone-revert-btn"
+                                      title={t("Reset this zone")}
+                                      onClick={() => {
+                                        setEditedSpec((prev) => {
+                                          if (!prev) return prev;
+                                          const nextZones = [...prev.zones];
+                                          nextZones[idx] = {
+                                            ...nextZones[idx],
+                                            color_description: baseDesc,
+                                          };
+                                          return { ...prev, zones: nextZones };
+                                        });
+                                      }}
+                                    >
+                                      ↺
+                                    </button>
+                                  )}
+                                </span>
+                              </div>
+                              <AutoGrowTextarea
+                                value={z.color_description}
+                                modified={isMod}
+                                onChange={(val) => {
                                   setEditedSpec((prev) => {
                                     if (!prev) return prev;
+                                    const nextZones = [...prev.zones];
+                                    nextZones[idx] = {
+                                      ...nextZones[idx],
+                                      color_description: val,
+                                    };
+                                    const nextVariants = prev.variants.map(
+                                      (vp, vi) =>
+                                        vi === 0
+                                          ? {
+                                              ...vp,
+                                              hero_overrides:
+                                                vp.hero_overrides.map((ho) =>
+                                                  ho.zone.toLowerCase() ===
+                                                  z.zone.toLowerCase()
+                                                    ? {
+                                                        ...ho,
+                                                        color_description: val,
+                                                      }
+                                                    : ho
+                                                ),
+                                            }
+                                          : vp
+                                    );
                                     return {
                                       ...prev,
-                                      achromatic_zones:
-                                        prev.achromatic_zones.filter(
-                                          (_, j) => j !== aIdx
-                                        ),
+                                      zones: nextZones,
+                                      variants: nextVariants,
                                     };
                                   });
                                 }}
-                              >
-                                <X size={11} />
-                              </button>
+                              />
                             </div>
-                          ))}
-                        </div>
+                          );
+                        })
                       )}
-                  </div>
-                )}
-              </div>
-            )}
 
-            {/* Section 5: Monospace Telemetry for Active Take */}
-            {selectedOutput && (
-              <div className="insp-section" style={{ borderBottom: "none" }}>
-                <div className="insp-head">
-                  <span className="insp-label">
-                    Telemetrie · V{selectedOutput.version_num}
-                  </span>
+                      {/* Transparent & Removable Neutral Locks (achromatic_zones) */}
+                      {editedSpec &&
+                        editedSpec.achromatic_zones &&
+                        editedSpec.achromatic_zones.length > 0 && (
+                          <div
+                            style={{
+                              marginTop: 6,
+                              paddingTop: 7,
+                              borderTop: "1px solid var(--line-subtle)",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 5,
+                            }}
+                          >
+                            <span className="insp-label" style={{ fontSize: 9.5 }}>
+                              {t(
+                                "Neutral Lock ({0} · Glass / Tires / Steam)",
+                                editedSpec.achromatic_zones.length
+                              )}
+                            </span>
+                            {editedSpec.achromatic_zones.map((az, aIdx) => (
+                              <div
+                                key={aIdx}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 6,
+                                  padding: "4px 7px",
+                                  background: "var(--bg-canvas)",
+                                  border: "1px solid var(--line-subtle)",
+                                  borderRadius: "var(--r-xs)",
+                                  fontSize: 11,
+                                  color: "var(--text-mid)",
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                  }}
+                                  title={`${az.zone}: ${az.color_description}`}
+                                >
+                                  {az.zone}
+                                </span>
+                                <button
+                                  className="zone-revert-btn"
+                                  title={t(
+                                    "Remove neutral lock so this zone gets colorized"
+                                  )}
+                                  onClick={() => {
+                                    setEditedSpec((prev) => {
+                                      if (!prev) return prev;
+                                      return {
+                                        ...prev,
+                                        achromatic_zones:
+                                          prev.achromatic_zones.filter(
+                                            (_, j) => j !== aIdx
+                                          ),
+                                      };
+                                    });
+                                  }}
+                                >
+                                  <X size={11} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                    </div>
+                  )}
                 </div>
-                <div className="telemetry-grid">
-                  <div className="telemetry-cell">
-                    <span className="telemetry-k">SSIM (Luminanz L*)</span>
-                    <span className="telemetry-v">
-                      {(
-                        selectedOutput.fusion_metrics.ssim_luminance_ok * 100
-                      ).toFixed(3)}
-                      %
-                    </span>
-                  </div>
-                  <div className="telemetry-cell">
-                    <span className="telemetry-k">Flow-Drift (p95)</span>
-                    <span className="telemetry-v">
-                      {selectedOutput.fusion_metrics.flow_p95_raw_px.toFixed(2)}{" "}
-                      px
-                    </span>
-                  </div>
-                  <div className="telemetry-cell">
-                    <span className="telemetry-k">Mittlere Chroma</span>
-                    <span className="telemetry-v">
-                      {selectedOutput.fusion_metrics.mean_chroma_ok.toFixed(4)}
-                    </span>
-                  </div>
-                  <div className="telemetry-cell">
-                    <span className="telemetry-k">Abdeckung</span>
-                    <span className="telemetry-v">
-                      {(
-                        selectedOutput.critic_verdict.bg_colored_ratio * 100
-                      ).toFixed(0)}
-                      %
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Sticky Bottom Develop & Export Dock */}
-          <div className="inspector-dock">
-            {duplicateExistingVersion ? (
-              <div className="delta-line warn">
-                Identisch zu V{duplicateExistingVersion.version_num} — Auto-Seed
-                oder Parameter ändern
-              </div>
-            ) : (
-              selectedOutput &&
-              generatorDiffs.length > 0 && (
-                <div
-                  className="delta-line"
-                  title={`Δ zu V${selectedOutput.version_num}: ${generatorDiffs.join(" · ")}`}
-                >
-                  Δ zu V{selectedOutput.version_num}: {generatorDiffs.join(" · ")}
-                </div>
-              )
-            )}
-
-            <button
-              className="btn-develop"
-              disabled={
-                !selectedJob ||
-                Boolean(rescanningJobId) ||
-                refiningZones ||
-                selectedJob.status === "running" ||
-                selectedJob.status === "queued"
-              }
-              onClick={() =>
-                selectedJob && handleGenerateVersion([selectedJob.id])
-              }
-            >
-              <Plus size={14} />
-              <span>
-                {hasZoneEdits
-                  ? `Fassung V${nextVerNum} mit Zonen entwickeln`
-                  : `Fassung V${nextVerNum} entwickeln`}
-              </span>
-              {estimatedRunSec !== null && (
-                <span className="btn-eta-dark">
-                  {formatShortDuration(estimatedRunSec)}
-                </span>
               )}
-            </button>
 
-            {selectedOutput && selectedJob && (
-              <div className="dock-row-2">
-                <button className="btn-outline" onClick={handleExport}>
-                  V{selectedOutput.version_num} exportieren
-                </button>
-                <button
-                  className="btn-outline"
-                  onClick={() =>
-                    api
-                      .reveal({
-                        target: "job_output",
-                        job_id: selectedJob.id,
-                        output_id: selectedOutput.output_id,
-                        resolution: previewRes,
-                      })
-                      .catch((e) => showToast((e as Error).message))
-                  }
-                >
-                  Im Explorer
-                </button>
-              </div>
-            )}
-          </div>
-        </aside>
+              {/* Section 5: Monospace Telemetry for Active Take */}
+              {selectedOutput && (
+                <div className="insp-section" style={{ borderBottom: "none" }}>
+                  <div className="insp-head">
+                    <span className="insp-label">
+                      {t("Telemetry · V{0}", selectedOutput.version_num)}
+                    </span>
+                  </div>
+                  <div className="telemetry-grid">
+                    <div className="telemetry-cell">
+                      <span className="telemetry-k">
+                        {t("SSIM (Luminance L*)")}
+                      </span>
+                      <span className="telemetry-v">
+                        {(
+                          selectedOutput.fusion_metrics.ssim_luminance_ok * 100
+                        ).toFixed(3)}
+                        %
+                      </span>
+                    </div>
+                    <div className="telemetry-cell">
+                      <span className="telemetry-k">
+                        {t("Flow Drift (p95)")}
+                      </span>
+                      <span className="telemetry-v">
+                        {selectedOutput.fusion_metrics.flow_p95_raw_px.toFixed(
+                          2
+                        )}{" "}
+                        px
+                      </span>
+                    </div>
+                    <div className="telemetry-cell">
+                      <span className="telemetry-k">{t("Mean Chroma")}</span>
+                      <span className="telemetry-v">
+                        {selectedOutput.fusion_metrics.mean_chroma_ok.toFixed(4)}
+                      </span>
+                    </div>
+                    <div className="telemetry-cell">
+                      <span className="telemetry-k">{t("Coverage")}</span>
+                      <span className="telemetry-v">
+                        {(
+                          selectedOutput.critic_verdict.bg_colored_ratio * 100
+                        ).toFixed(0)}
+                        %
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Sticky Bottom Develop & Export Dock */}
+            <div className="inspector-dock">
+              {duplicateExistingVersion ? (
+                <div className="delta-line warn">
+                  {t(
+                    "Identical to V{0} — enable Auto-Seed or adjust parameters",
+                    duplicateExistingVersion.version_num
+                  )}
+                </div>
+              ) : (
+                selectedOutput &&
+                generatorDiffs.length > 0 && (
+                  <div
+                    className="delta-line"
+                    title={t(
+                      "Δ vs V{0}: {1}",
+                      selectedOutput.version_num,
+                      generatorDiffs.join(" · ")
+                    )}
+                  >
+                    {t(
+                      "Δ vs V{0}: {1}",
+                      selectedOutput.version_num,
+                      generatorDiffs.join(" · ")
+                    )}
+                  </div>
+                )
+              )}
+
+              <button
+                className="btn-develop"
+                disabled={
+                  !selectedJob ||
+                  Boolean(rescanningJobId) ||
+                  refiningZones ||
+                  selectedJob.status === "running" ||
+                  selectedJob.status === "queued"
+                }
+                onClick={() =>
+                  selectedJob && handleGenerateVersion([selectedJob.id])
+                }
+              >
+                <Plus size={14} />
+                <span>
+                  {hasZoneEdits
+                    ? t("Develop Take V{0} with Zones", nextVerNum)
+                    : t("Develop Take V{0}", nextVerNum)}
+                </span>
+                {estimatedRunSec !== null && (
+                  <span className="btn-eta-dark">
+                    {formatShortDuration(estimatedRunSec)}
+                  </span>
+                )}
+              </button>
+
+              {selectedOutput && selectedJob && (
+                <div className="dock-row-2">
+                  <button className="btn-outline" onClick={handleExport}>
+                    {t("Export V{0}", selectedOutput.version_num)}
+                  </button>
+                  <button
+                    className="btn-outline"
+                    onClick={() =>
+                      api
+                        .reveal({
+                          target: "job_output",
+                          job_id: selectedJob.id,
+                          output_id: selectedOutput.output_id,
+                          resolution: previewRes,
+                        })
+                        .catch((e) =>
+                          showToast(
+                            translateBackendMessage(t, (e as Error).message)
+                          )
+                        )
+                    }
+                  >
+                    {isMacHost ? t("Show in Finder") : t("Show in Explorer")}
+                  </button>
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+
+        <ModelManagerModal
+          open={modelModalOpen}
+          onClose={() => setModelModalOpen(false)}
+          system={system}
+          modelsData={modelsData}
+          download={download}
+          onDownloadPack={(packId) =>
+            api
+              .startDownload({ pack: packId })
+              .then(setDownload)
+              .catch((e) =>
+                showToast(translateBackendMessage(t, (e as Error).message))
+              )
+          }
+          onDownloadKey={(key) =>
+            api
+              .startDownload({ keys: [key] })
+              .then(setDownload)
+              .catch((e) =>
+                showToast(translateBackendMessage(t, (e as Error).message))
+              )
+          }
+          onCancelDownload={() =>
+            api.cancelDownload().then(setDownload).catch(() => {})
+          }
+          onDeleteModel={(key) =>
+            api
+              .deleteModel(key)
+              .then((res) => {
+                setModelsData(res);
+                showToast(t("Model removed"));
+              })
+              .catch((e) =>
+                showToast(translateBackendMessage(t, (e as Error).message))
+              )
+          }
+          onRevealModelsDir={() =>
+            api.reveal({ target: "models" }).catch(() => {})
+          }
+        />
+
+        {toast && <div className="toast">{toast}</div>}
       </div>
-
-      <ModelManagerModal
-        open={modelModalOpen}
-        onClose={() => setModelModalOpen(false)}
-        system={system}
-        modelsData={modelsData}
-        download={download}
-        onDownloadPack={(packId) =>
-          api
-            .startDownload({ pack: packId })
-            .then(setDownload)
-            .catch((e) => showToast((e as Error).message))
-        }
-        onDownloadKey={(key) =>
-          api
-            .startDownload({ keys: [key] })
-            .then(setDownload)
-            .catch((e) => showToast((e as Error).message))
-        }
-        onCancelDownload={() =>
-          api.cancelDownload().then(setDownload).catch(() => {})
-        }
-        onDeleteModel={(key) =>
-          api
-            .deleteModel(key)
-            .then((res) => {
-              setModelsData(res);
-              showToast("Modell entfernt");
-            })
-            .catch((e) => showToast((e as Error).message))
-        }
-        onRevealModelsDir={() =>
-          api.reveal({ target: "models" }).catch(() => {})
-        }
-      />
-
-      {toast && <div className="toast">{toast}</div>}
-    </div>
+    </I18nProvider>
   );
 };

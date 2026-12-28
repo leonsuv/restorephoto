@@ -1,6 +1,7 @@
 import React from "react";
 import { Download, FolderOpen, Trash2, X } from "lucide-react";
-import type { DownloadState, ModelsResponse, SystemInfo } from "../types";
+import { useI18n } from "../lib/i18n";
+import type { DownloadState, ModelItem, ModelPack, ModelsResponse, SystemInfo } from "../types";
 
 interface ModelManagerModalProps {
   open: boolean;
@@ -14,6 +15,60 @@ interface ModelManagerModalProps {
   onDeleteModel: (key: string) => void;
   onRevealModelsDir: () => void;
 }
+
+const PACK_I18N_KEYS: Record<string, { title: string; subtitle: string }> = {
+  quality: {
+    title: "Quality Pack (Recommended)",
+    subtitle: "FLUX.3 Image Klein Q6_K + 9B Prompt Upsampler + Scene AI + 2× Upscaler",
+  },
+  fast: {
+    title: "Fast Pack (Fibo 2.0 Turbo)",
+    subtitle: "4-Step Turbo Colorization + Scene AI + 2× Upscaler (~2× faster)",
+  },
+};
+
+const MODEL_I18N_KEYS: Record<string, { name: string; desc: string }> = {
+  qwen3vl_4b: {
+    name: "Qwen3-VL 4B Scene & Critic AI",
+    desc: "Analyzes era, lighting, and all image zones; serves as text encoder and 300%-zoom auditor.",
+  },
+  qwen3vl_4b_mmproj: {
+    name: "Qwen3-VL 4B Vision Projector",
+    desc: "Enables the Scene AI and Critic Loop to visually inspect photographs.",
+  },
+  flux2_vae: {
+    name: "FLUX Autoencoder (VAE)",
+    desc: "High-precision image encoder/decoder for reference latents and chrominance synthesis.",
+  },
+  realesrgan_x2: {
+    name: "RealESRGAN 2× Sharpness Upscaler",
+    desc: "Deterministic 2× super-resolution strictly on the luminance channel (preserving 25% film grain).",
+  },
+  flux3_klein_q6: {
+    name: "FLUX.3 Image Klein (Q6_K · Recommended)",
+    desc: "Primary color model (16 steps): highest detail & tonal fidelity at only ~5.6 GB RAM.",
+  },
+  flux3_pup: {
+    name: "FLUX.3 Prompt Upsampler (9B)",
+    desc: "Official Black Forest Labs prompt upsampler for full background and material colorization.",
+  },
+  flux3_pup_mmproj: {
+    name: "FLUX.3 Upsampler Vision Projector",
+    desc: "Visual understanding module for the FLUX.3 Prompt Upsampler.",
+  },
+  flux3_pup_prompts: {
+    name: "FLUX.3 System Templates",
+    desc: "Official system prompt templates for reference image editing.",
+  },
+  flux3_klein_q4: {
+    name: "FLUX.3 Image Klein (Q4_K_M · Compact)",
+    desc: "Compact 4-bit variant of FLUX.3 for systems with limited disk space.",
+  },
+  fibo2_edit_turbo: {
+    name: "Fibo 2.0 Edit Turbo (4-Step Fast Mode)",
+    desc: "Optional high-speed model (~2× shorter runtime in 4 steps).",
+  },
+};
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "0 MB";
@@ -42,19 +97,42 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
   onDeleteModel,
   onRevealModelsDir,
 }) => {
+  const { t } = useI18n();
+
   if (!open) return null;
 
   const isDownloading = Boolean(download?.active);
   const freeGb = modelsData?.free_disk_gb ?? system?.disk_free_gb ?? 0;
 
+  const getPackText = (pack: ModelPack) => {
+    const mapped = PACK_I18N_KEYS[pack.id];
+    return {
+      title: mapped ? t(mapped.title) : t(pack.title),
+      subtitle: mapped ? t(mapped.subtitle) : t(pack.subtitle),
+    };
+  };
+
+  const getModelText = (m: ModelItem) => {
+    const mapped = MODEL_I18N_KEYS[m.key];
+    return {
+      name: mapped ? t(mapped.name) : t(m.display_name || m.filename),
+      desc: mapped ? t(mapped.desc) : t(m.description),
+    };
+  };
+
+  const currentDownloadTitle =
+    download?.current_key && MODEL_I18N_KEYS[download.current_key]
+      ? t(MODEL_I18N_KEYS[download.current_key].name)
+      : download?.current_name || "";
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="modal-top">
-          <span className="modal-title">Lokale KI-Modelle & Laufzeitumgebung</span>
+          <span className="modal-title">{t("Local AI Models & Runtime")}</span>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <button className="tool-btn" onClick={onRevealModelsDir}>
-              <FolderOpen size={12} /> Ordner
+              <FolderOpen size={12} /> {t("Folder")}
             </button>
             <button className="tool-btn" onClick={onClose}>
               <X size={13} />
@@ -66,7 +144,7 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
           {/* Hardware & Runtime Grid */}
           <div className="hw-strip">
             <div className="hw-cell">
-              <span className="hw-k">GPU / Backend</span>
+              <span className="hw-k">{t("GPU / Backend")}</span>
               <span className="hw-v">
                 {system
                   ? `${system.gpu_name.replace("NVIDIA GeForce ", "")} (${
@@ -80,21 +158,21 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
             </div>
 
             <div className="hw-cell">
-              <span className="hw-k">C++ Inferenz-Kerne</span>
+              <span className="hw-k">{t("C++ Inference Runtimes")}</span>
               <span className="hw-v mono" style={{ fontSize: 11.5 }}>
-                sd-cli: {system?.sd_cli_ready ? "OK" : "FEHLT"} · llama:{" "}
-                {system?.llama_cli_ready ? "OK" : "FEHLT"}
+                sd-cli: {system?.sd_cli_ready ? "OK" : t("MISSING")} · llama:{" "}
+                {system?.llama_cli_ready ? "OK" : t("MISSING")}
               </span>
               <span style={{ fontSize: 10.5, color: "var(--text-lo)" }}>
-                Isolierte Subprozesse
+                {t("Isolated subprocesses")}
               </span>
             </div>
 
             <div className="hw-cell">
-              <span className="hw-k">Freier Speicher</span>
+              <span className="hw-k">{t("Free Disk Space")}</span>
               <span className="hw-v mono">{freeGb.toFixed(1)} GB</span>
               <span style={{ fontSize: 10.5, color: "var(--text-lo)" }}>
-                100 % Offline-Betrieb
+                {t("100% Offline Operation")}
               </span>
             </div>
           </div>
@@ -104,7 +182,7 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
             <div className="pack-box">
               {download.status === "error" ? (
                 <div style={{ color: "#fca5a5", fontSize: 12 }}>
-                  Download-Fehler: {download.error}
+                  {t("Download error: {0}", download.error)}
                 </div>
               ) : (
                 <>
@@ -117,10 +195,10 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
                   >
                     <span style={{ fontWeight: 500 }}>
                       ({download.file_index}/{download.file_total}){" "}
-                      {download.current_name}
+                      {currentDownloadTitle}
                     </span>
                     <button className="btn-stop" onClick={onCancelDownload}>
-                      Abbrechen
+                      {t("Cancel")}
                     </button>
                   </div>
                   <div className="strip-track">
@@ -155,12 +233,49 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
           {/* Model Packs */}
           <div>
             <div className="insp-label" style={{ marginBottom: 7 }}>
-              Modell-Pakete
+              {t("Model Packs")}
             </div>
             <div className="packs-row">
-              {(modelsData?.packs || []).map((pack) => (
-                <div key={pack.id} className="pack-box">
-                  <div>
+              {(modelsData?.packs || []).map((pack) => {
+                const pt = getPackText(pack);
+                return (
+                  <div key={pack.id} className="pack-box">
+                    <div>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
+                      >
+                        <span style={{ fontWeight: 600, fontSize: 12.5 }}>
+                          {pt.title}
+                        </span>
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: 10.5,
+                            color: pack.ready
+                              ? "var(--signal-ok)"
+                              : "var(--text-lo)",
+                          }}
+                        >
+                          {pack.ready
+                            ? t("READY")
+                            : `${pack.total_gb.toFixed(1)} GB`}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          color: "var(--text-mid)",
+                          marginTop: 4,
+                        }}
+                      >
+                        {pt.subtitle}
+                      </div>
+                    </div>
+
                     <div
                       style={{
                         display: "flex",
@@ -168,124 +283,95 @@ export const ModelManagerModal: React.FC<ModelManagerModalProps> = ({
                         alignItems: "center",
                       }}
                     >
-                      <span style={{ fontWeight: 600, fontSize: 12.5 }}>
-                        {pack.title}
-                      </span>
                       <span
                         className="mono"
-                        style={{
-                          fontSize: 10.5,
-                          color: pack.ready
-                            ? "var(--signal-ok)"
-                            : "var(--text-lo)",
-                        }}
+                        style={{ fontSize: 10.5, color: "var(--text-lo)" }}
                       >
-                        {pack.ready ? "BEREIT" : `${pack.total_gb.toFixed(1)} GB`}
+                        {pack.ready
+                          ? t("{0}/{1} files installed", pack.keys.length, pack.keys.length)
+                          : t("{0} GB remaining", pack.missing_gb.toFixed(2))}
                       </span>
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 11.5,
-                        color: "var(--text-mid)",
-                        marginTop: 4,
-                      }}
-                    >
-                      {pack.subtitle}
+                      {!pack.ready && (
+                        <button
+                          className="btn-outline"
+                          disabled={isDownloading}
+                          onClick={() => onDownloadPack(pack.id)}
+                        >
+                          <Download size={12} /> {t("Download")}
+                        </button>
+                      )}
                     </div>
                   </div>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                    }}
-                  >
-                    <span
-                      className="mono"
-                      style={{ fontSize: 10.5, color: "var(--text-lo)" }}
-                    >
-                      {pack.ready
-                        ? `${pack.keys.length}/${pack.keys.length} Dateien installiert`
-                        : `${pack.missing_gb.toFixed(2)} GB ausstehend`}
-                    </span>
-                    {!pack.ready && (
-                      <button
-                        className="btn-outline"
-                        disabled={isDownloading}
-                        onClick={() => onDownloadPack(pack.id)}
-                      >
-                        <Download size={12} /> Laden
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
           {/* Individual Model Files */}
           <div>
             <div className="insp-label" style={{ marginBottom: 7 }}>
-              Installierte Gewichte
+              {t("Installed Weights")}
             </div>
             <div className="models-list">
-              {(modelsData?.models || []).map((m) => (
-                <div key={m.key} className="model-line">
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
-                      <span
-                        className={`led ${m.installed ? "ok" : "warn"}`}
-                      />
-                      <span style={{ fontWeight: 500, fontSize: 12 }}>
-                        {m.display_name || m.filename}
-                      </span>
-                      <span
-                        className="mono"
-                        style={{ fontSize: 10.5, color: "var(--text-lo)" }}
+              {(modelsData?.models || []).map((m) => {
+                const mt = getModelText(m);
+                return (
+                  <div key={m.key} className="model-line">
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
                       >
-                        {m.size_gb.toFixed(2)} GB
-                      </span>
+                        <span
+                          className={`led ${m.installed ? "ok" : "warn"}`}
+                        />
+                        <span style={{ fontWeight: 500, fontSize: 12 }}>
+                          {mt.name}
+                        </span>
+                        <span
+                          className="mono"
+                          style={{ fontSize: 10.5, color: "var(--text-lo)" }}
+                        >
+                          {m.size_gb.toFixed(2)} GB
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: "var(--text-lo)",
+                          marginTop: 2,
+                          paddingLeft: 14,
+                        }}
+                      >
+                        {mt.desc}
+                      </div>
                     </div>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: "var(--text-lo)",
-                        marginTop: 2,
-                        paddingLeft: 14,
-                      }}
-                    >
-                      {m.description}
-                    </div>
-                  </div>
 
-                  <div>
-                    {m.installed ? (
-                      <button
-                        className="tool-btn"
-                        disabled={isDownloading}
-                        onClick={() => onDeleteModel(m.key)}
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    ) : (
-                      <button
-                        className="btn-outline"
-                        disabled={isDownloading}
-                        onClick={() => onDownloadKey(m.key)}
-                      >
-                        <Download size={11} /> Laden
-                      </button>
-                    )}
+                    <div>
+                      {m.installed ? (
+                        <button
+                          className="tool-btn"
+                          disabled={isDownloading}
+                          onClick={() => onDeleteModel(m.key)}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      ) : (
+                        <button
+                          className="btn-outline"
+                          disabled={isDownloading}
+                          onClick={() => onDownloadKey(m.key)}
+                        >
+                          <Download size={11} /> {t("Download")}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown, GripVertical, Loader2, X } from "lucide-react";
 import { resolveMediaUrl } from "../api";
+import { useI18n } from "../lib/i18n";
 import type {
   CompareSource,
   OutputVersion,
@@ -31,13 +32,6 @@ function shortEngineName(backend: string, quant?: string): string {
   return `FLUX.3 ${(quant || "q6").toUpperCase()}`;
 }
 
-function cleanTakeTitle(out: OutputVersion): string {
-  const custom = out.settings?.run_label?.trim();
-  if (custom) return custom;
-  if (out.is_custom_zones) return "Zonen-Edit";
-  return shortEngineName(out.backend, out.settings?.quant);
-}
-
 export const SplitCanvas: React.FC<SplitCanvasProps> = ({
   job,
   outputs,
@@ -55,6 +49,7 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
   liveEtaText,
   onDropFiles,
 }) => {
+  const { t } = useI18n();
   const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -77,6 +72,13 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
     oy: 0,
   });
 
+  const cleanTakeTitle = (out: OutputVersion): string => {
+    const custom = out.settings?.run_label?.trim();
+    if (custom) return custom;
+    if (out.is_custom_zones) return t("Zone Edit");
+    return shortEngineName(out.backend, out.settings?.quant);
+  };
+
   useEffect(() => {
     if (!stageEl) return;
     const rect = stageEl.getBoundingClientRect();
@@ -97,7 +99,6 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
     return () => obs.disconnect();
   }, [stageEl]);
 
-  // Close custom dropdown when clicking outside
   useEffect(() => {
     if (!menuOpen) return;
     const onDocClick = (e: MouseEvent) => {
@@ -195,9 +196,9 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
           }}
         >
           <div className="empty-loupe">
-            <div className="empty-loupe-title">Kein Foto ausgewählt</div>
+            <div className="empty-loupe-title">{t("No photo selected")}</div>
             <p style={{ marginTop: 4, fontSize: 11.5 }}>
-              Foto per Drag & Drop ablegen oder links aus der Quelle wählen.
+              {t("Drop a photo here or select one from the Source catalog on the left.")}
             </p>
           </div>
         </div>
@@ -216,10 +217,10 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
       : null;
 
   let leftUrl = alignedInputUrl;
-  let leftName = "Original S/W";
+  let leftName = t("Original B&W");
   if (compareSource === "luminance" && job.mastered_gray_url) {
     leftUrl = lumUrl;
-    leftName = "Bereinigtes L*";
+    leftName = t("Cleaned L*");
   } else if (compareOutput) {
     leftUrl = resolveMediaUrl(
       previewRes === "2x" && compareOutput.output_2x_url
@@ -269,17 +270,17 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
             <button
               className="hud-trigger"
               onClick={() => setMenuOpen((o) => !o)}
-              title="Referenz für linke Vergleichsseite wählen"
+              title={t("Select reference for left comparison side")}
             >
               <span>
-                {holdingOriginalPeek ? "Original S/W (Peek)" : leftName}
+                {holdingOriginalPeek ? t("Original B&W (Peek)") : leftName}
               </span>
               <ChevronDown size={12} style={{ opacity: 0.65 }} />
             </button>
             {compareSource !== "original" && (
               <button
                 className="hud-action"
-                title="Linke Seite (A) zurück auf Original S/W setzen"
+                title={t("Reset left side (A) to Original B&W")}
                 onClick={() => onChangeCompareSource("original")}
               >
                 <X size={11} />
@@ -297,8 +298,8 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
                     setMenuOpen(false);
                   }}
                 >
-                  <span>Original S/W</span>
-                  <span className="hud-menu-spec">QUELLE</span>
+                  <span>{t("Original B&W")}</span>
+                  <span className="hud-menu-spec">{t("SOURCE")}</span>
                 </button>
                 {job.mastered_gray_url && (
                   <button
@@ -310,8 +311,8 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
                       setMenuOpen(false);
                     }}
                   >
-                    <span>Bereinigtes L*</span>
-                    <span className="hud-menu-spec">DE-JPEG</span>
+                    <span>{t("Cleaned L*")}</span>
+                    <span className="hud-menu-spec">{t("DE-JPEG")}</span>
                   </button>
                 )}
                 {outputs.length > 1 && <div className="hud-menu-sep" />}
@@ -345,12 +346,12 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
         ) : (
           <div className="mono" style={{ fontSize: 11, color: "var(--text-lo)" }}>
             {effectiveMode === "luminance"
-              ? "KANAL · BEREINIGTE OKLAB-LUMINANZ L* (STAGE 1 DE-JPEG)"
+              ? t("CHANNEL · CLEANED OKLAB LUMINANCE L* (STAGE 1 DE-JPEG)")
               : effectiveMode === "diagnostic"
-              ? "AUDIT · 300% QUALITÄTS- & KANTENDIAGNOSE"
+              ? t("AUDIT · 300% QUALITY & EDGE DIAGNOSTICS")
               : hasRestored
-              ? "EINZELANSICHT · AKTIVE FASSUNG"
-              : "QUELLE · ORIGINAL SCHWARZ-WEISS"}
+              ? t("SINGLE VIEW · ACTIVE TAKE")
+              : t("SOURCE · ORIGINAL BLACK & WHITE")}
           </div>
         )}
 
@@ -377,10 +378,10 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
             </div>
             <button
               className="hud-action"
-              title="Parameter dieser Fassung rechts in den Inspector laden"
+              title={t("Load this take's parameters into the Inspector")}
               onClick={() => onAdoptSettings(selectedOutput)}
             >
-              Übernehmen
+              {t("Apply")}
             </button>
           </div>
         )}
@@ -440,7 +441,7 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
                 <span className="take-slot-tag tag-b">B</span>
                 <img
                   src={rightUrl}
-                  alt="Fassung B"
+                  alt={t("Take B")}
                   style={{
                     maxHeight: `${Math.max(160, stageSize.h - 36)}px`,
                   }}
@@ -459,7 +460,7 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
           >
             <img
               src={diagUrl}
-              alt="300% Audit"
+              alt={t("300% Audit")}
               style={{
                 maxWidth: `${Math.max(240, stageSize.w - 36)}px`,
                 maxHeight: `${Math.max(180, stageSize.h - 36)}px`,
@@ -491,7 +492,7 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
                   ? rightUrl
                   : alignedInputUrl
               }
-              alt="Ansicht"
+              alt={t("Preview")}
             />
 
             {hasRestored &&
@@ -528,11 +529,11 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
       <div className="filmstrip-tray no-pan">
         <div className="filmstrip-bar">
           <div className="filmstrip-bar-left">
-            <span>Fassungen ({outputs.length})</span>
+            <span>{t("Takes ({0})", outputs.length)}</span>
             <span className="filmstrip-filename">{job.filename}</span>
           </div>
           <div className="mono" style={{ fontSize: 10 }}>
-            Klick = B · [A] = Links vergleichen · Leertaste = S/W
+            {t("Click = B · [A] = Compare left · Spacebar = B&W")}
           </div>
         </div>
 
@@ -546,19 +547,19 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
               onChangeCompareSource("original");
               if (hasRestored) onChangeViewMode("split");
             }}
-            title="Original S/W auf linke Split-Seite (A) legen"
+            title={t("Pin Original B&W to left split side (A)")}
           >
             <div className="take-preview">
               {alignedInputUrl && (
-                <img src={alignedInputUrl} alt="Original S/W" />
+                <img src={alignedInputUrl} alt={t("Original B&W")} />
               )}
               {hasRestored && compareSource === "original" && (
                 <span className="take-slot-tag tag-a">A</span>
               )}
             </div>
             <div className="take-caption">
-              <span className="take-caption-name">Original</span>
-              <span className="take-caption-spec">S/W</span>
+              <span className="take-caption-name">{t("Original")}</span>
+              <span className="take-caption-spec">{t("B&W")}</span>
             </div>
           </div>
 
@@ -586,7 +587,7 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
                     {!isB && (
                       <button
                         className={`take-tool ${isA ? "pinned" : ""}`}
-                        title="Als Referenz A (linke Split-Seite) setzen"
+                        title={t("Set as Reference A (left split side)")}
                         onClick={(e) => {
                           e.stopPropagation();
                           onChangeCompareSource(
@@ -600,7 +601,7 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
                     )}
                     <button
                       className="take-tool del"
-                      title="Fassung entfernen"
+                      title={t("Delete take")}
                       onClick={(e) => {
                         e.stopPropagation();
                         onDeleteOutput(out.output_id);
@@ -631,7 +632,7 @@ export const SplitCanvas: React.FC<SplitCanvasProps> = ({
                 <Loader2 size={14} className="spin" />
                 <span>
                   {job.status === "queued"
-                    ? "Wartet"
+                    ? t("Queued")
                     : `${job.progress.toFixed(0)}%`}
                   {liveEtaText ? ` · ${liveEtaText}` : ""}
                 </span>

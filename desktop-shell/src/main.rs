@@ -23,7 +23,7 @@ enum AppEvent {
 }
 
 const SPLASH_HTML: &str = r#"<!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <style>
@@ -54,9 +54,45 @@ const SPLASH_HTML: &str = r#"<!doctype html>
 <body>
   <div class="box">
     <div class="title">RestorePhoto</div>
-    <div class="sub" id="msg">Initialisiere lokale Engine …</div>
+    <div class="sub" id="msg">Initializing local engine …</div>
     <div class="bar"><div class="fill"></div></div>
   </div>
+  <script>
+    (function () {
+      var m = {
+        bg: "Инициализиране на локалния двигател …",
+        cs: "Inicializace místního enginu …",
+        de: "Initialisiere lokale Engine …",
+        el: "Αρχικοποίηση τοπικής μηχανής …",
+        en: "Initializing local engine …",
+        es: "Inicializando motor local …",
+        fr: "Initialisation du moteur local …",
+        hr: "Inicijalizacija lokalnog pogona …",
+        hu: "Helyi motor inicializálása …",
+        it: "Inizializzazione motore locale …",
+        ja: "ローカルエンジンを初期化中 …",
+        ko: "로컬 엔진 초기화 중 …",
+        nl: "Lokale engine initialiseren …",
+        pl: "Inicjalizacja lokalnego silnika …",
+        pt: "A inicializar motor local …",
+        ro: "Se inițializează motorul local …",
+        ru: "Инициализация локального движка …",
+        sl: "Inicializacija lokalnega pogona …",
+        sq: "Duke inicializuar motorin lokal …",
+        sr: "Inicijalizacija lokalnog pogona …",
+        sv: "Initierar lokal motor …",
+        tr: "Yerel motor başlatılıyor …",
+        uk: "Ініціалізація локального рушія …",
+        "zh-hans": "正在初始化本地引擎 …",
+        "zh-hant": "正在初始化本機引擎 …"
+      };
+      var l = (navigator.language || "en").toLowerCase();
+      var k = l.indexOf("zh") === 0
+        ? (l.indexOf("hant") > -1 || l.indexOf("tw") > -1 || l.indexOf("hk") > -1 ? "zh-hant" : "zh-hans")
+        : l.split("-")[0];
+      if (m[k]) document.getElementById("msg").innerText = m[k];
+    })();
+  </script>
 </body>
 </html>"#;
 
@@ -308,7 +344,7 @@ fn build_native_menu() -> Menu {
     let _ = app_submenu.append(&PredefinedMenuItem::separator());
     let _ = app_submenu.append(&PredefinedMenuItem::quit(None));
 
-    let edit_submenu = Submenu::new("Bearbeiten", true);
+    let edit_submenu = Submenu::new("Edit", true);
     let _ = edit_submenu.append(&PredefinedMenuItem::undo(None));
     let _ = edit_submenu.append(&PredefinedMenuItem::redo(None));
     let _ = edit_submenu.append(&PredefinedMenuItem::separator());
@@ -317,7 +353,7 @@ fn build_native_menu() -> Menu {
     let _ = edit_submenu.append(&PredefinedMenuItem::paste(None));
     let _ = edit_submenu.append(&PredefinedMenuItem::select_all(None));
 
-    let window_submenu = Submenu::new("Fenster", true);
+    let window_submenu = Submenu::new("Window", true);
     let _ = window_submenu.append(&PredefinedMenuItem::minimize(None));
     let _ = window_submenu.append(&PredefinedMenuItem::maximize(None));
     let _ = window_submenu.append(&PredefinedMenuItem::close_window(None));
@@ -393,7 +429,7 @@ fn main() {
                     thread::sleep(Duration::from_millis(150));
                 }
                 let _ = proxy.send_event(AppEvent::BackendFailed(
-                    "Zeitüberschreitung beim Start der lokalen Python-Engine.".to_string(),
+                    "Timed out while starting the local Python engine.".to_string(),
                 ));
             }
             Err(err_msg) => {
@@ -413,7 +449,7 @@ fn main() {
             Event::UserEvent(AppEvent::BackendFailed(err)) => {
                 let escaped = err.replace('\'', "\\'").replace('\n', " ");
                 let _ = webview.evaluate_script(&format!(
-                    "document.getElementById('msg').innerText = 'Startfehler: {}';",
+                    "document.getElementById('msg').innerText = 'Startup error: {}';",
                     escaped
                 ));
             }

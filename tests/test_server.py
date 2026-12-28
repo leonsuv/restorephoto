@@ -133,3 +133,37 @@ def test_server_system_models_and_upload_flow() -> None:
     assert r_root.status_code == 200
     assert "RestorePhoto Studio" in r_root.text
 
+
+def test_25_language_localization_parity() -> None:
+    """Ensure all 25 MacTuner locales exist with 100% key and format-placeholder parity."""
+    import json
+    import re
+    from pathlib import Path
+
+    expected_locales = [
+        "bg", "cs", "de", "el", "en", "es", "fr", "hr", "hu", "it",
+        "ja", "ko", "nl", "pl", "pt", "ro", "ru", "sl", "sq", "sr",
+        "sv", "tr", "uk", "zh-Hans", "zh-Hant",
+    ]
+    locales_path = Path(__file__).resolve().parents[1] / "desktop-ui" / "src" / "lib" / "locales.json"
+    assert locales_path.is_file(), f"Missing locales.json at {locales_path}"
+
+    data = json.loads(locales_path.read_text(encoding="utf-8"))
+    assert sorted(data.keys()) == sorted(expected_locales)
+
+    en_strings: dict[str, str] = data["en"]["strings"]
+    assert len(en_strings) >= 180
+    ph_re = re.compile(r"\{\d+\}")
+
+    for code in expected_locales:
+        entry = data[code]
+        assert isinstance(entry.get("name"), str) and entry["name"].strip()
+        strings = entry.get("strings", {})
+        assert set(strings.keys()) == set(en_strings.keys()), f"Key mismatch in locale {code}"
+        for k, v in strings.items():
+            assert isinstance(v, str) and v.strip(), f"Empty value in {code} for {k!r}"
+            assert set(ph_re.findall(v)) == set(ph_re.findall(k)), (
+                f"Placeholder mismatch in {code} for {k!r}: {v!r}"
+            )
+
+

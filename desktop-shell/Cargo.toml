@@ -1,6 +1,6 @@
 [package]
 name = "restorephoto-studio"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 description = "Native macOS (WebKit) & Windows (WebView2) desktop shell for RestorePhoto Studio"
 

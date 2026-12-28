@@ -96,7 +96,7 @@ class ModelDownloadManager:
         avail_gb = free_disk_gb()
         if avail_gb - needed_gb < 1.8:
             raise RuntimeError(
-                f"Nicht genügend freier Speicherplatz: {needed_gb:.2f} GB benötigt, aber nur {avail_gb:.2f} GB verfügbar."
+                f"Not enough free disk space: {needed_gb:.2f} GB required, {avail_gb:.2f} GB available."
             )
 
         with self._lock:
@@ -131,10 +131,10 @@ class ModelDownloadManager:
 
     def delete_model(self, key: str) -> bool:
         if key not in MODEL_SPECS:
-            raise KeyError(f"Unbekanntes Modell: {key}")
+            raise KeyError(f"Unknown model: {key}")
         with self._lock:
             if self._state.active and self._state.current_key == key:
-                raise RuntimeError("Modell wird gerade heruntergeladen – bitte zuerst abbrechen.")
+                raise RuntimeError("Model is currently downloading — please cancel first.")
 
         target = get_model_target_path(key)
         part = target.with_suffix(target.suffix + ".part")

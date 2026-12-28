@@ -224,6 +224,103 @@ textarea {
   border-color: var(--line-strong);
 }
 
+/* Topbar 25-Language Chooser (pure achromatic Pro Darkroom popover) */
+.lang-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.lang-btn {
+  height: 28px;
+  padding: 0 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-default);
+  border-radius: var(--r-sm);
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--text-mid);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
+}
+
+.lang-btn:hover,
+.lang-btn.active {
+  background: var(--bg-hover);
+  color: var(--text-hi);
+  border-color: var(--line-strong);
+}
+
+.lang-popover {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  width: 204px;
+  max-height: 340px;
+  overflow-y: auto;
+  background: #141417;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.82);
+  padding: 4px;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.lang-popover-head {
+  padding: 5px 9px 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-lo);
+}
+
+.lang-option {
+  border: none;
+  background: transparent;
+  padding: 5px 9px;
+  border-radius: var(--r-xs);
+  font-size: 11.5px;
+  color: var(--text-mid);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.lang-option:hover {
+  background: var(--bg-hover);
+  color: var(--text-hi);
+}
+
+.lang-option.selected {
+  background: var(--bg-active);
+  color: var(--text-hi);
+  font-weight: 600;
+}
+
+.lang-code-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-lo);
+}
+
+.lang-option.selected .lang-code-badge {
+  color: var(--signal-white);
+}
+
 .led {
   width: 6px;
   height: 6px;

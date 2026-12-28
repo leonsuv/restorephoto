@@ -85,7 +85,7 @@ def resolve_media_token(token: str) -> Path:
     with _MEDIA_LOCK:
         p = _MEDIA_REGISTRY.get(token)
     if p is None or not p.is_file():
-        raise HTTPException(status_code=404, detail="Mediendatei nicht gefunden.")
+        raise HTTPException(status_code=404, detail="Media file not found.")
     return p
 
 
@@ -124,7 +124,7 @@ def _build_output_label(
     if custom_note.strip():
         return f"#{version_num} · {custom_note.strip()}"
     if is_custom_zones:
-        return f"#{version_num} · Zonen-Edit ({base})"
+        return f"#{version_num} · Zone Edit ({base})"
     if total_variants_in_run > 1 and variant_name:
         return f"#{version_num} · {base} ({variant_name})"
     return f"#{version_num} · {base}"
@@ -455,7 +455,7 @@ class StudioEngine:
                         is_sample=bool(rec.get("is_sample", False)),
                         stage_code="completed",
                         progress=100.0,
-                        message=f"{len(valid_outputs)} Version(en) verfügbar ✓",
+                        message=f"{len(valid_outputs)} take(s) ready ✓",
                         created_at=float(rec.get("created_at") or time.time()),
                         finished_at=rec.get("finished_at"),
                         settings=rec.get("settings") or JobSettingsModel().model_dump(),
@@ -487,10 +487,10 @@ class StudioEngine:
                 candidate_dirs.append(d)
 
         sample_labels = {
-            "test1_smz_s3a": "SMZ S-3A Winterdorf (Beispiel)",
-            "test2_portrait": "Dorothea Lange Porträt 1936 (Beispiel)",
-            "test3_street_scene": "Manhattan Broadway 1936 (Beispiel)",
-            "test4_landscape": "Yellowstone Landschaft 1941 (Beispiel)",
+            "test1_smz_s3a": "SMZ S-3A Winter Village (Sample)",
+            "test2_portrait": "Dorothea Lange Portrait 1936 (Sample)",
+            "test3_street_scene": "Manhattan Broadway 1936 (Sample)",
+            "test4_landscape": "Yellowstone Landscape 1941 (Sample)",
         }
 
         hydrated_any = False
@@ -542,7 +542,7 @@ class StudioEngine:
                             is_sample=is_builtin,
                             stage_code="completed",
                             progress=100.0,
-                            message="Restauriert ✓",
+                            message="Restored ✓",
                             raw_input_url=register_media(in_path),
                             input_url=register_media(cropped_orig if cropped_orig.is_file() else in_path),
                             mastered_gray_url=mastered_url,
@@ -637,10 +637,10 @@ class StudioEngine:
     ) -> RestorationJob:
         path = path.resolve()
         if not path.is_file():
-            raise HTTPException(status_code=400, detail=f"Datei existiert nicht: {path}")
+            raise HTTPException(status_code=400, detail=f"File does not exist: {path}")
         w, h = self._probe_dimensions(path)
         if w == 0 or h == 0:
-            raise HTTPException(status_code=400, detail=f"Ungültiges Bildformat: {path.name}")
+            raise HTTPException(status_code=400, detail=f"Unsupported image format: {path.name}")
 
         fhash = self._compute_file_hash(path)
         with self._lock:
@@ -653,7 +653,7 @@ class StudioEngine:
                     existing.status = "queued"
                     existing.progress = 0.0
                     existing.error = ""
-                    existing.message = f"Version #{existing.next_version_num} in Warteschlange …"
+                    existing.message = f"Take #{existing.next_version_num} queued …"
                     self._cancel_events[existing.id] = threading.Event()
                 job = existing
             else:
@@ -666,7 +666,7 @@ class StudioEngine:
                     output_dir=str(self.outputs_dir),
                     file_hash=fhash,
                     status="queued" if auto_start else "idle",
-                    message="In Warteschlange …" if auto_start else "Bereit für erste Restaurierung",
+                    message="Queued …" if auto_start else "Ready for restoration",
                     settings=settings.model_dump(),
                     active_run_settings=settings.model_dump() if auto_start else None,
                     raw_input_url=in_url,
@@ -701,7 +701,7 @@ class StudioEngine:
                     "code": "MODELS_MISSING",
                     "backend": target_backend,
                     "missing_keys": missing,
-                    "message": "Benötigte KI-Modelle sind noch nicht heruntergeladen. Bitte im Modell-Manager laden.",
+                    "message": "Required AI models are not downloaded yet. Please download them in the Model Manager.",
                 },
             )
         if not find_sd_cli() or not find_llama_mtmd_cli():
@@ -709,7 +709,7 @@ class StudioEngine:
                 status_code=409,
                 detail={
                     "code": "RUNTIMES_MISSING",
-                    "message": "sd-cli oder llama-mtmd-cli wurde nicht gefunden. Bitte im Modell-Manager prüfen.",
+                    "message": "sd-cli or llama-mtmd-cli runtime binary not found. Please check the Model Manager.",
                 },
             )
 
@@ -735,7 +735,7 @@ class StudioEngine:
                 job.progress = 0.0
                 job.error = ""
                 b_label = _format_backend_short(run_cfg.get("backend", "flux3"), run_cfg.get("quant", "q6"))
-                job.message = f"Version #{job.next_version_num} ({b_label}) in Warteschlange …"
+                job.message = f"Take #{job.next_version_num} ({b_label}) queued …"
                 self._cancel_events[jid] = threading.Event()
             self._recompute_queue_etas_locked()
 
@@ -751,7 +751,7 @@ class StudioEngine:
     ) -> dict[str, Any]:
         job = self.get_job(job_id)
         if job.status == "running":
-            raise HTTPException(status_code=409, detail="Auftrag läuft bereits.")
+            raise HTTPException(status_code=409, detail="Photo is currently being processed — please wait a moment.")
 
         eff_settings = settings.model_dump() if settings else dict(job.settings)
         ready, missing = self.check_backend_models_ready(eff_settings.get("backend", "flux3"))
@@ -761,7 +761,7 @@ class StudioEngine:
                 detail={
                     "code": "MODELS_MISSING",
                     "missing_keys": missing,
-                    "message": "Benötigte KI-Modelle fehlen.",
+                    "message": "Required AI models are not downloaded yet. Please download them in the Model Manager.",
                 },
             )
 
@@ -778,7 +778,7 @@ class StudioEngine:
             job.is_sample = False
             job.progress = 10.0
             job.error = ""
-            job.message = f"Version #{job.next_version_num} (Zonen-Edit) eingereiht …"
+            job.message = f"Take #{job.next_version_num} (Zone Edit) queued …"
             self._cancel_events[job_id] = threading.Event()
             self._recompute_queue_etas_locked()
 
@@ -790,11 +790,11 @@ class StudioEngine:
         """Re-run Qwen3-VL-4B scene analysis from the original monochrome photo to freshly discover zones."""
         job = self.get_job(job_id)
         if job.status in {"running", "queued"}:
-            raise HTTPException(status_code=409, detail="Foto wird gerade verarbeitet – bitte kurz warten.")
+            raise HTTPException(status_code=409, detail="Photo is currently being processed — please wait a moment.")
         if not is_model_installed("qwen3vl_4b")[0] or not is_model_installed("qwen3vl_4b_mmproj")[0]:
-            raise HTTPException(status_code=409, detail="Qwen3-VL-4B Szenen-KI ist noch nicht installiert.")
+            raise HTTPException(status_code=409, detail="Qwen3-VL-4B Scene AI is not installed yet.")
         if not find_llama_mtmd_cli():
-            raise HTTPException(status_code=409, detail="llama-mtmd-cli wurde nicht gefunden.")
+            raise HTTPException(status_code=409, detail="sd-cli or llama-mtmd-cli runtime binary not found. Please check the Model Manager.")
 
         in_path = Path(job.input_path).resolve()
         out_dir = Path(job.output_dir).resolve()
@@ -843,9 +843,9 @@ class StudioEngine:
         """Translate rough user zone edits or a short style directive into colorist-grade English descriptions via Qwen3-VL-4B."""
         job = self.get_job(job_id)
         if not is_model_installed("qwen3vl_4b")[0] or not is_model_installed("qwen3vl_4b_mmproj")[0]:
-            raise HTTPException(status_code=409, detail="Qwen3-VL-4B Szenen-KI ist noch nicht installiert.")
+            raise HTTPException(status_code=409, detail="Qwen3-VL-4B Scene AI is not installed yet.")
         if not find_llama_mtmd_cli():
-            raise HTTPException(status_code=409, detail="llama-mtmd-cli wurde nicht gefunden.")
+            raise HTTPException(status_code=409, detail="sd-cli or llama-mtmd-cli runtime binary not found. Please check the Model Manager.")
 
         in_path = Path(job.input_path).resolve()
         out_dir = Path(job.output_dir).resolve()
@@ -881,10 +881,10 @@ class StudioEngine:
                 if job.outputs:
                     job.status = "completed"
                     job.progress = 100.0
-                    job.message = f"Lauf abgebrochen ({len(job.outputs)} Versionen erhalten)"
+                    job.message = f"Run cancelled ({len(job.outputs)} takes kept)"
                 else:
                     job.status = "cancelled"
-                    job.message = "Abgebrochen"
+                    job.message = "Cancelled"
         self._broadcast("jobs", self.list_jobs())
         return job.to_dict()
 
@@ -922,7 +922,7 @@ class StudioEngine:
                 if job.status not in {"running", "queued"}:
                     job.status = "idle"
                     job.progress = 0.0
-                    job.message = "Bereit für neue Restaurierung"
+                    job.message = "Ready for restoration"
 
             self._save_collections_locked()
 
@@ -986,7 +986,7 @@ class StudioEngine:
                             has_cached_scene_spec=bool(cand.scene_spec),
                         )
                         cand.eta_updated_at = cand.started_at
-                        cand.message = f"Starte Version #{cand.next_version_num} …"
+                        cand.message = f"Starting Take #{cand.next_version_num} …"
                         break
                 if next_job is None:
                     self._wake_event.clear()
@@ -1169,10 +1169,7 @@ class StudioEngine:
                 job.active_run_settings = None
                 job.eta_seconds = None
                 job.eta_updated_at = None
-                job.message = (
-                    f"Version #{new_outputs[-1]['version_num']} fertig in {rep.total_wall_seconds:.0f}s "
-                    f"({len(job.outputs)} gesamt) ✓"
-                )
+                job.message = f"{len(job.outputs)} take(s) ready ✓"
                 job.finished_at = time.time()
                 job.raw_input_url = job.raw_input_url or register_media(in_path_obj)
                 job.input_url = register_media(aligned_input)
@@ -1202,10 +1199,10 @@ class StudioEngine:
                 if job.outputs:
                     job.status = "completed"
                     job.progress = 100.0
-                    job.message = f"Lauf abgebrochen ({len(job.outputs)} Versionen erhalten)"
+                    job.message = f"Run cancelled ({len(job.outputs)} takes kept)"
                 else:
                     job.status = "cancelled"
-                    job.message = "Abgebrochen"
+                    job.message = "Cancelled"
                 job.finished_at = time.time()
         except Exception as exc:
             with self._lock:
@@ -1229,7 +1226,7 @@ class StudioEngine:
 # FastAPI Application Factory
 # ---------------------------------------------------------------------------
 def create_app() -> FastAPI:
-    api = FastAPI(title="RestorePhoto Studio Engine", version="0.3.0")
+    api = FastAPI(title="RestorePhoto Studio Engine", version="0.3.1")
     api.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -1242,7 +1239,7 @@ def create_app() -> FastAPI:
 
     @api.get("/api/health")
     def health() -> dict[str, object]:
-        return {"ok": True, "version": "0.3.0"}
+        return {"ok": True, "version": "0.3.1"}
 
     @api.get("/api/system")
     def system_status() -> dict[str, object]:
@@ -1309,7 +1306,7 @@ def create_app() -> FastAPI:
             created.append(job.to_dict())
 
         if not created:
-            raise HTTPException(status_code=400, detail="Keine unterstützten Bilddateien ausgewählt.")
+            raise HTTPException(status_code=400, detail="No supported image files selected.")
 
         if auto_start:
             studio.enqueue_jobs([c["id"] for c in created], settings=settings)
@@ -1329,7 +1326,7 @@ def create_app() -> FastAPI:
                 )
 
         if not collected:
-            raise HTTPException(status_code=400, detail="Keine unterstützten Bilddateien unter dem angegebenen Pfad gefunden.")
+            raise HTTPException(status_code=400, detail="No supported image files found at the specified path.")
 
         created_ids: list[str] = []
         for img_p in reversed(collected):
@@ -1402,7 +1399,7 @@ def create_app() -> FastAPI:
             else (Path.home() / "Pictures" / "RestorePhoto" / "Exports")
         )
         dest_dir.mkdir(parents=True, exist_ok=True)
-        clean_stem = Path(job.filename).stem.replace(" (Beispiel)", "")
+        clean_stem = Path(job.filename).stem.replace(" (Beispiel)", "").replace(" (Sample)", "")
         v_num = out_entry.get("version_num", 1)
         backend_tag = out_entry.get("backend", "flux3")
         seed_tag = out_entry.get("seed_used", 42)

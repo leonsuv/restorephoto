@@ -215,9 +215,9 @@ def run_stage3_colorize(
             if m:
                 cur_i, tot_i, rate = int(m.group(1)), int(m.group(2)), m.group(3)
                 if tot_i == total_steps:
-                    on_step_progress(cur_i, tot_i, f"Farb-Synthese Step {cur_i}/{tot_i} ({rate})")
+                    on_step_progress(cur_i, tot_i, f"Color synthesis step {cur_i}/{tot_i} ({rate})")
                 elif tot_i <= 64 and "it/s" in rate:
-                    on_step_progress(total_steps, total_steps, f"VAE-Decode Kachel {cur_i}/{tot_i}")
+                    on_step_progress(total_steps, total_steps, f"VAE decode tile {cur_i}/{tot_i}")
 
         proc, stats = run_timed_subprocess(
             cmd,

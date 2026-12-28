@@ -58,8 +58,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="Qwen/Qwen3-VL-4B-Instruct-GGUF",
         hf_filename="Qwen3VL-4B-Instruct-Q4_K_M.gguf",
         approx_gb=2.50,
-        display_name="Qwen3-VL 4B Szenen- & Qualitäts-KI",
-        description="Analysiert Epoche, Beleuchtung und alle Bildzonen; dient als Text-Encoder und 300%-Zoom-Prüfer.",
+        display_name="Qwen3-VL 4B Scene & Critic AI",
+        description="Analyzes era, lighting, and all image zones; serves as text encoder and 300%-zoom auditor.",
         pack="core",
         backends=("flux3", "fibo2"),
         shared_candidates=(
@@ -72,8 +72,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="Qwen/Qwen3-VL-4B-Instruct-GGUF",
         hf_filename="mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
         approx_gb=0.45,
-        display_name="Qwen3-VL 4B Vision-Projektor",
-        description="Ermöglicht der Szenen-KI und dem Critic-Loop das visuelle Lesen der Fotos.",
+        display_name="Qwen3-VL 4B Vision Projector",
+        description="Enables the Scene AI and Critic Loop to visually inspect photographs.",
         pack="core",
         backends=("flux3", "fibo2"),
     ),
@@ -84,7 +84,7 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         hf_filename="vae/flux2-vae.safetensors",
         approx_gb=0.34,
         display_name="FLUX Autoencoder (VAE)",
-        description="Hochpräziser Bild-Encoder/Decoder für Referenz-Latents und Farbausgabe.",
+        description="High-precision image encoder/decoder for reference latents and chrominance synthesis.",
         pack="core",
         backends=("flux3", "fibo2"),
         shared_candidates=(
@@ -97,8 +97,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="ishaansutaria35/RealESRGAN_x2plus",
         hf_filename="RealESRGAN_x2plus.pth",
         approx_gb=0.067,
-        display_name="RealESRGAN 2× Schärfe-Upscaler",
-        description="Deterministisches 2×-Upscaling rein auf dem Helligkeitskanal (mit 25 % Filmkorn-Erhalt).",
+        display_name="RealESRGAN 2× Sharpness Upscaler",
+        description="Deterministic 2× super-resolution strictly on the luminance channel (preserving 25% film grain).",
         pack="core",
         backends=("flux3", "fibo2"),
     ),
@@ -108,8 +108,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="unsloth/flux-3-image-klein-GGUF",
         hf_filename="flux-3-image-klein-Q6_K.gguf",
         approx_gb=4.80,
-        display_name="FLUX.3 Image Klein (Q6_K · Empfohlen)",
-        description="Haupt-Farbmodell (16 Steps): höchste Detail- & Schneewert-Treue bei nur ~5,6 GB RAM.",
+        display_name="FLUX.3 Image Klein (Q6_K · Recommended)",
+        description="Primary color model (16 steps): highest detail & tonal fidelity at only ~5.6 GB RAM.",
         pack="quality",
         backends=("flux3",),
     ),
@@ -119,8 +119,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="unsloth/flux-3-image-klein-pup-GGUF",
         hf_filename="flux-3-image-klein-pup-Q4_K_M.gguf" if IS_WINDOWS else "flux-3-image-klein-pup-UD-Q4_K_XL.gguf",
         approx_gb=5.63 if IS_WINDOWS else 5.97,
-        display_name="FLUX.3 Prompt-Upsampler (9B)",
-        description="Offizieller Black-Forest-Labs-Upsampler für lückenlose Hintergrund- und Materialkolorierung.",
+        display_name="FLUX.3 Prompt Upsampler (9B)",
+        description="Official Black Forest Labs prompt upsampler for full background and material colorization.",
         pack="quality",
         backends=("flux3",),
         shared_candidates=(
@@ -134,8 +134,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="unsloth/flux-3-image-klein-pup-GGUF",
         hf_filename="mmproj-F16.gguf",
         approx_gb=0.92,
-        display_name="FLUX.3 Upsampler Vision-Projektor",
-        description="Bildverständnis-Modul für den FLUX.3 Prompt-Upsampler.",
+        display_name="FLUX.3 Upsampler Vision Projector",
+        description="Visual understanding module for the FLUX.3 Prompt Upsampler.",
         pack="quality",
         backends=("flux3",),
     ),
@@ -145,8 +145,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="unsloth/flux-3-image-klein-pup-GGUF",
         hf_filename="system_prompts.json",
         approx_gb=0.001,
-        display_name="FLUX.3 System-Templates",
-        description="Offizielle System-Prompts für Bild-Editierung.",
+        display_name="FLUX.3 System Templates",
+        description="Official system prompt templates for reference image editing.",
         pack="quality",
         backends=("flux3",),
     ),
@@ -156,8 +156,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="unsloth/flux-3-image-klein-GGUF",
         hf_filename="flux-3-image-klein-Q4_K_M.gguf",
         approx_gb=3.67,
-        display_name="FLUX.3 Image Klein (Q4_K_M · Kompakt)",
-        description="Kompaktere 4-Bit-Variante von FLUX.3 für Geräte mit wenig Speicherplatz.",
+        display_name="FLUX.3 Image Klein (Q4_K_M · Compact)",
+        description="Compact 4-bit variant of FLUX.3 for systems with limited disk space.",
         pack="optional",
         backends=(),
         shared_candidates=(
@@ -170,8 +170,8 @@ MODEL_SPECS: dict[str, ModelSpec] = {
         repo_id="Abiray/Fibo-2.0-edit-turbo-GGUF",
         hf_filename="fibo2_edit_turbo-Q4_K_M.gguf",
         approx_gb=5.28,
-        display_name="Fibo 2.0 Edit Turbo (4-Step Schnellmodus)",
-        description="Optionales Schnellmodell (~2× kürzere Rechenzeit in 4 Steps).",
+        display_name="Fibo 2.0 Edit Turbo (4-Step Fast Mode)",
+        description="Optional high-speed model (~2× shorter runtime in 4 steps).",
         pack="fast",
         backends=("fibo2",),
     ),
@@ -180,9 +180,9 @@ MODEL_SPECS: dict[str, ModelSpec] = {
 PACK_DEFINITIONS: dict[str, dict[str, object]] = {
     "quality": {
         "id": "quality",
-        "title": "Qualitäts-Paket (Empfohlen)",
-        "subtitle": "FLUX.3 Image Klein Q6_K + 9B Prompt-Upsampler + Szenen-KI + 2× Upscaler",
-        "badge": "Beste Farbtreue",
+        "title": "Quality Pack (Recommended)",
+        "subtitle": "FLUX.3 Image Klein Q6_K + 9B Prompt Upsampler + Scene AI + 2× Upscaler",
+        "badge": "Best Color Fidelity",
         "keys": [
             "qwen3vl_4b",
             "qwen3vl_4b_mmproj",
@@ -196,8 +196,8 @@ PACK_DEFINITIONS: dict[str, dict[str, object]] = {
     },
     "fast": {
         "id": "fast",
-        "title": "Schnell-Paket (Fibo 2.0 Turbo)",
-        "subtitle": "4-Step Schnell-Kolorierung + Szenen-KI + 2× Upscaler (~2× schneller)",
+        "title": "Fast Pack (Fibo 2.0 Turbo)",
+        "subtitle": "4-Step Turbo Colorization + Scene AI + 2× Upscaler (~2× faster)",
         "badge": "4-Step Turbo",
         "keys": [
             "qwen3vl_4b",
@@ -376,8 +376,8 @@ def ensure_model(key: str, min_free_gb_after: float = 2.0) -> Path:
     avail_gb = free_disk_gb(models_dir)
     if avail_gb - spec.approx_gb < min_free_gb_after:
         raise RuntimeError(
-            f"Nicht genügend freier Speicherplatz für {spec.filename} ({spec.approx_gb:.2f} GB): "
-            f"nur {avail_gb:.2f} GB frei ({min_free_gb_after:.1f} GB Systemreserve erforderlich)."
+            f"Not enough free disk space for {spec.filename} ({spec.approx_gb:.2f} GB): "
+            f"only {avail_gb:.2f} GB free ({min_free_gb_after:.1f} GB system reserve required)."
         )
 
     local_dl_dir = models_dir / ".hf_dl"
@@ -485,7 +485,7 @@ def run_timed_subprocess(
         while proc.poll() is None:
             if cancel_event is not None and cancel_event.is_set():
                 _terminate_process_tree(proc)
-                raise JobCancelledError("Restaurierung wurde abgebrochen.")
+                raise JobCancelledError("Restoration was cancelled.")
 
             elapsed_now = time.perf_counter() - t0
             if elapsed_now > timeout:

@@ -107,7 +107,7 @@ def restore_single_photo(
 
     def _emit(stage_code: str, pct: float, msg: str) -> None:
         if cancel_event is not None and cancel_event.is_set():
-            raise JobCancelledError("Restaurierung wurde abgebrochen.")
+            raise JobCancelledError("Restoration was cancelled.")
         if progress_callback is not None:
             progress_callback(stage_code, round(max(0.0, min(100.0, pct)), 1), msg)
 
@@ -118,7 +118,7 @@ def restore_single_photo(
     work_dir.mkdir(parents=True, exist_ok=True)
 
     console.print(f"\n[bold cyan]>>> Restoring[/bold cyan] [white]{input_path.name}[/white] -> [green]{output_dir}[/green]")
-    _emit("stage1_prep", 4.0, "Stufe 1/4: Papierrand-Erkennung, De-JPEG & Tonwert-Mastering …")
+    _emit("stage1_prep", 4.0, "Stage 1/4: Paper border detection, De-JPEG & tonal mastering …")
 
     # --- STAGE 1: CPU Border-Crop, De-JPEG & Tonal Mastering ---
     t_s1 = time.perf_counter()
@@ -141,7 +141,7 @@ def restore_single_photo(
     target_h, target_w = clean_gray.shape
 
     # --- STAGE 2: VLM Scene Inventory (cached base spec; custom UI Zone Edits never overwrite base scene_spec.json!) ---
-    _emit("stage2_vlm", 10.0, "Stufe 2/4: Szenen-KI analysiert Epoche, Licht & alle Bildzonen …")
+    _emit("stage2_vlm", 10.0, "Stage 2/4: Scene AI analyzing era, light & image zones …")
     spec_cache = work_dir / "scene_spec.json"
     base_spec_for_diff: SceneSpec | None = None
     if spec_cache.is_file():
@@ -210,7 +210,7 @@ def restore_single_photo(
 
     for v_idx in range(num_variants):
         v_base_pct = 16.0 + v_idx * span_per_variant
-        v_prefix = f"[Variante {v_idx+1}/{num_variants}] " if num_variants > 1 else ""
+        v_prefix = f"[Variant {v_idx+1}/{num_variants}] " if num_variants > 1 else ""
         critic_feedback = ""
         default_cg = 1.10 if backend == "flux3" else 1.0
         chroma_gain = float(chroma_gain_override) if chroma_gain_override is not None else default_cg
@@ -251,13 +251,13 @@ def restore_single_photo(
                 v_slug = f"{v_slug}_seed{seed}"
                 v_name = f"{v_name} (Seed {seed})"
 
-            round_note = f" (Korrektur-Runde {round_idx})" if round_idx > 1 else ""
+            round_note = f" (Retry {round_idx})" if round_idx > 1 else ""
             pup_stats: dict[str, float] = {}
             if backend == "flux3" and use_pup:
                 _emit(
                     "stage2b_pup",
                     v_base_pct + 0.05 * span_per_variant,
-                    f"{v_prefix}Stufe 2b/4: Prompt-Upsampler (9B) detailliert Zonenfarben{round_note} …",
+                    f"{v_prefix}Stage 2b/4: Prompt Upsampler (9B) detailing zone colors{round_note} …",
                 )
                 inst_hash = hashlib.sha256(raw_inst.encode("utf-8")).hexdigest()[:10]
                 pup_cache = work_dir / f"pup_v{v_idx}_r{round_idx}_{inst_hash}.txt"
@@ -291,13 +291,13 @@ def restore_single_photo(
             _emit(
                 "stage3_dit",
                 v_base_pct + 0.16 * span_per_variant,
-                f"{v_prefix}Stufe 3/4: Starte {backend.upper()} Farb-Synthese{round_note} …",
+                f"{v_prefix}Stage 3/4: Starting {backend.upper()} color synthesis{round_note} …",
             )
 
             def _on_dit_step(cur_s: int, tot_s: int, detail: str) -> None:
                 frac = cur_s / max(tot_s, 1)
                 pct_now = v_base_pct + (0.16 + 0.64 * frac) * span_per_variant
-                _emit("stage3_dit", pct_now, f"{v_prefix}Stufe 3/4: {detail}{round_note}")
+                _emit("stage3_dit", pct_now, f"{v_prefix}Stage 3/4: {detail}{round_note}")
 
             stage_tag = f"{run_tag}_v{v_idx+1}_r{round_idx}" if run_tag else f"v{v_idx+1}_r{round_idx}"
             gen_rgb, _, dit_stats = run_stage3_colorize(
@@ -324,7 +324,7 @@ def restore_single_photo(
             _emit(
                 "stage4_fuse",
                 v_base_pct + 0.84 * span_per_variant,
-                f"{v_prefix}Stufe 4/4: Optical-Flow-Registrierung & OKLab-Luminanz-Fusion …",
+                f"{v_prefix}Stage 4/4: Optical flow alignment & OKLab luminance fusion …",
             )
             t_s4 = time.perf_counter()
             fused_rgb, a_1x, b_1x, f_metrics = fuse_oklab_chrominance(
@@ -346,7 +346,7 @@ def restore_single_photo(
             _emit(
                 "stage4_critic",
                 v_base_pct + 0.90 * span_per_variant,
-                f"{v_prefix}Stufe 4/4: 300%-Zoom-Qualitätsprüfung (Critic-Loop) …",
+                f"{v_prefix}Stage 4/4: 300%-zoom quality audit (Critic Loop) …",
             )
             round_diag_path = work_dir / f"diag_v{v_idx+1}_r{round_idx}.png"
             verdict = audit_candidate(
@@ -449,7 +449,7 @@ def restore_single_photo(
             _emit(
                 "stage4b_upscale",
                 v_base_pct + 0.96 * span_per_variant,
-                f"{v_prefix}Deterministisches 2×-Schärfe-Upscaling (mit 25 % Filmkorn-Erhalt) …",
+                f"{v_prefix}Deterministic 2× sharpness upscaling (25% film grain preserved) …",
             )
             console.print("  [bold]Stage 4b (2x Luminance Upscale):[/bold] running deterministic RealESRGAN_x2 + 25% grain...")
             rgb_2x, sr_stats = upscale_2x_luminance_and_fuse(
@@ -499,6 +499,6 @@ def restore_single_photo(
     tag_part = f"_{run_tag}" if run_tag else ""
     report_path = output_dir / f"{stem}{tag_part}_metrics.json"
     report_path.write_text(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
-    _emit("completed", 100.0, "Restaurierung abgeschlossen ✓")
+    _emit("completed", 100.0, "Restoration complete ✓")
     console.print(f"[bold green]✓ Saved[/bold green] {deliverables[0].output_1x_path} & {report_path.name} in {total_sec:.1f}s")
     return report
