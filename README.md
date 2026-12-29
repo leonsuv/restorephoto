@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://restorephoto.azendix.de"><img src="https://img.shields.io/badge/Website-restorephoto.azendix.de-d97706" alt="RestorePhoto Studio Website"></a>
   <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/leonsuv/restorephoto?label=Download&color=007AFF" alt="Download RestorePhoto Studio"></a>
   <img src="https://img.shields.io/badge/Platforms-Windows%2011%20CUDA%20%7C%20macOS%20Metal-lightgrey" alt="Windows 11 CUDA | macOS Metal">
   <img src="https://img.shields.io/badge/Languages-25-purple" alt="25 Languages">
@@ -14,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://restorephoto.azendix.de">Website</a> ·
   <a href="#before--after-showcase">Showcase</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#benchmarks-apple-m4-air-vs-nvidia-rtx-3060-ti">Benchmarks</a> ·
@@ -27,6 +29,8 @@
 ![RestorePhoto Studio — Pro Darkroom Split Workstation](docs/screenshots/01_studio_darkroom_split.jpg)
 
 > **Guaranteed Structural &amp; Facial Identity (`SSIM(L_ok) >= 0.995`, typically `0.9990 – 0.9998`):** Zero face-hallucination GANs (`GFPGAN`/`CodeFormer`) and zero raw blurred VAE RGB outputs. 100% of high-frequency lightness detail—pores, facial identity, fabric weave, signage, and natural film grain—comes strictly from your gently mastered original photograph via an analytical **Ottosson OKLab Luminance Lock** with DIS Optical Flow micro-alignment and confidence-weighted Edge-Halo Guided Filtering.
+
+Looking for archival video restoration, 4K upscaling, 60/120 fps RIFE frame generation & temporal B&W film colorization? See our sister app **[RestoreVideo Studio](https://restorevideo.azendix.de)** ([GitHub](https://github.com/leonsuv/restorevideo)) — shares 100% of downloaded GGUF/VAE weights automatically.
 
 For deep-dive color math, DIS optical flow gating, and 8 GB VRAM CUDA tuning notes, see **[docs/ENGINEERING_AND_WINDOWS_NOTES.md](docs/ENGINEERING_AND_WINDOWS_NOTES.md)**.
 
